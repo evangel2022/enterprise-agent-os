@@ -1,0 +1,5 @@
+create_exit=0
+restore_exit=0
+verify_exit=0
+verify_database=enterprise_agent_os_restore_verify_stage2
+dropped_after_verification=yes

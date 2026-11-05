@@ -1,0 +1,12 @@
+backup_file=E:\openSpec\enterprise-agent-os\openspec\changes\phase-1-b-identity-tenancy-registry\evidence\stage-2\backup\enterprise_agent_os_20261105T192735.dump
+backup_size_bytes=8962
+backup_sha256=B506DF83C4C3D57D0C7C07EC743BF8ADEF33BC07AAD561ACFCE0707654686787
+format=custom_pg_dump
+database=enterprise_agent_os
+server=PostgreSQL_16.15
+alembic_head=0001_initial_tenancy
+users_rows=0
+tenants_rows=0
+tenant_memberships_rows=0
+dump_exit=0
+copy_exit=0

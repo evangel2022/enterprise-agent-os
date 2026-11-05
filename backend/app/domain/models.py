@@ -81,11 +81,25 @@ class Tenant(TimestampMixin, Base):
 
 class User(TimestampMixin, Base):
     __tablename__ = "users"
+    __table_args__ = (
+        UniqueConstraint(
+            "oidc_issuer",
+            "oidc_subject",
+            name="uq_users_oidc_identity",
+        ),
+        CheckConstraint(
+            "(oidc_issuer IS NULL AND oidc_subject IS NULL) OR "
+            "(oidc_issuer IS NOT NULL AND oidc_subject IS NOT NULL)",
+            name="oidc_identity_pair",
+        ),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     email: Mapped[str] = mapped_column(String(320), nullable=False, unique=True)
     display_name: Mapped[str] = mapped_column(String(200), nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    oidc_issuer: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    oidc_subject: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
 
 class TenantMembership(TimestampMixin, Base):

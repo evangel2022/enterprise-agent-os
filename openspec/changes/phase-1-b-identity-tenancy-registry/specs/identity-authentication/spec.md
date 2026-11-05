@@ -126,6 +126,54 @@ and subject. Email or username SHALL NOT be used to link identities. Unknown sub
 - **WHEN** the caller accesses a protected route
 - **THEN** the API denies access with HTTP 403
 
+### Requirement: User identity data is minimized and not discoverable
+
+The system SHALL treat local users as a global identity directory, resolve identities only by
+`(issuer, subject)`, and SHALL NOT expose a user list, user search, email-based identity lookup, OIDC
+issuer/subject, or raw token claims through ordinary business APIs.
+
+#### Scenario: Current-user profile only
+
+- **GIVEN** an authenticated principal
+- **WHEN** the Console requests `/api/v1/me`
+- **THEN** the response contains only that principal's minimal local profile and verified memberships
+- **AND** it contains no email, OIDC issuer, OIDC subject, or raw token claims
+
+#### Scenario: No user directory
+
+- **GIVEN** any ordinary authenticated business caller
+- **WHEN** they look for a user listing or arbitrary user lookup API
+- **THEN** no such business endpoint exists
+- **AND** user identity resolution occurs only through the authentication identity boundary
+
+#### Scenario: Agent response minimization
+
+- **GIVEN** an Agent was created by another local user
+- **WHEN** an authorized user retrieves the Agent
+- **THEN** creator display information contains only the minimum local fields required by the UI
+- **AND** it does not contain that user's email, OIDC issuer, or OIDC subject
+
+### Requirement: Test authentication clients are isolated from production
+
+Direct Access Grant test clients SHALL exist only in a dedicated test realm/profile and SHALL NOT be
+enabled on the development or production SPA client. Test credentials SHALL come only from a controlled
+test environment and SHALL NOT be committed.
+
+#### Scenario: Test-only direct access
+
+- **GIVEN** the test realm and test client configuration
+- **WHEN** automated API security tests obtain tokens
+- **THEN** the tokens are issued by a real Keycloak test realm
+- **AND** the development and production SPA clients still require Authorization Code + PKCE
+- **AND** no test password is present in the repository
+
+#### Scenario: Browser login path
+
+- **GIVEN** a user signing in to the Console
+- **WHEN** the browser OIDC flow starts
+- **THEN** the Console uses Authorization Code Flow with PKCE S256
+- **AND** Direct Access Grant is not available as a Console login method
+
 ### Requirement: Authentication and authorization failures are distinct
 
 The API SHALL distinguish missing/invalid credentials from an authenticated principal that lacks a

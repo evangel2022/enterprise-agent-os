@@ -38,8 +38,31 @@ Start Docker Desktop first. Then run these in two terminals.
 pwsh -NoProfile -File scripts/dev-api.ps1
 ```
 
-This starts PostgreSQL, Redis, and OPA, waits for health, applies Alembic migrations, and runs Uvicorn
-with reload on port 8000.
+This starts PostgreSQL, Redis, and OPA, waits for health, runs the explicit migration script as the
+bootstrap role, and runs Uvicorn with reload on port 8000. The API never auto-migrates.
+
+### Keycloak test infrastructure (optional)
+
+```powershell
+docker compose -f docker-compose.yml -f docker-compose.test.yml --profile keycloak up -d --wait keycloak-db keycloak
+pwsh -NoProfile -File scripts/provision-keycloak-test.ps1
+```
+
+The base Compose topology imports no realm. The test realm (`enterprise-agent-os-test`) is mounted only
+by `docker-compose.test.yml`; its Direct Access Grant client is test-only and the test SPA client keeps
+Direct Access Grant disabled. Keycloak is at http://localhost:8180. This is infrastructure only; the
+API does not yet authenticate OIDC tokens.
+
+### Database role and column grants
+
+```powershell
+pwsh -NoProfile -File scripts/bootstrap-stage2.ps1
+pwsh -NoProfile -File scripts/verify-db-security.ps1
+```
+
+`eaos` remains the migration/bootstrap role. `eaos_app` is a non-superuser, non-BYPASSRLS runtime role
+with only column-level reads on the approved `users` identity columns; the API runtime uses it. The
+manual bootstrap and real-DB verification commands above are the source of truth for role/grant changes.
 
 ### Console
 
@@ -56,8 +79,9 @@ docker compose --profile app up -d --build
 docker compose --profile app logs -f api console
 ```
 
-The API container applies migrations on start. The Console container serves the production bundle via
-Nginx and proxies `/api` to the API.
+The API container starts Uvicorn only; migrations are an explicit bootstrap-role step. The Console
+container serves the production bundle via Nginx and proxies `/api` to the API. Keycloak is opt-in via
+the `keycloak` profile and the test overlay; it is not required for the base Phase 1-A stack.
 
 ## Environment variables
 
@@ -68,8 +92,16 @@ Nginx and proxies `/api` to the API.
 | `POSTGRES_HOST`                                                       | `127.0.0.1`                | Database host                                     |
 | `POSTGRES_PORT`                                                       | `5432`                     | Database port                                     |
 | `POSTGRES_DB`                                                         | `enterprise_agent_os`      | Database name                                     |
-| `POSTGRES_USER`                                                       | `eaos`                     | Database user                                     |
-| `POSTGRES_PASSWORD`                                                   | required                   | Local generated secret in `.env`                  |
+| `POSTGRES_USER`                                                       | `eaos`                     | Migration/bootstrap database user                 |
+| `POSTGRES_PASSWORD`                                                   | required                   | Local generated bootstrap secret in `.env`        |
+| `APP_DB_USER`                                                         | `eaos_app`                 | Least-privilege application runtime role          |
+| `APP_DB_PASSWORD`                                                     | required                   | Locally generated Stage 2 secret in `.env`        |
+| `KEYCLOAK_HTTP_PORT`                                                  | `8180`                     | Keycloak loopback host port                       |
+| `KEYCLOAK_DB_NAME`, `KEYCLOAK_DB_USER`                                | `keycloak`                 | Dedicated Keycloak database identity              |
+| `KEYCLOAK_DB_PASSWORD`                                                | required                   | Local generated Keycloak DB secret in `.env`      |
+| `KEYCLOAK_ADMIN_USER`, `KEYCLOAK_ADMIN_PASSWORD`                      | `admin`, required          | Local Keycloak bootstrap admin                    |
+| `KEYCLOAK_TEST_REALM`, `KEYCLOAK_TEST_DIRECT_CLIENT`                  | test values                | Test-only realm/client identity                   |
+| `KEYCLOAK_TEST_USER`, `KEYCLOAK_TEST_USER_PASSWORD`                   | test values, required      | Isolated test user credential                     |
 | `REDIS_URL`                                                           | `redis://127.0.0.1:6379/0` | Readiness target                                  |
 | `OPA_URL`                                                             | `http://127.0.0.1:8181`    | OPA base URL                                      |
 | `READINESS_TIMEOUT_SECONDS`                                           | `2.0`                      | Per-probe timeout, max 30                         |
@@ -83,13 +115,15 @@ The database URL is assembled in code; do not place a full URL with a password i
 ## Migrations
 
 ```powershell
-uv run --directory backend alembic upgrade head
+pwsh -NoProfile -File scripts/migrate.ps1
 uv run --directory backend alembic current
 uv run --directory backend alembic downgrade -1  # local development only
 ```
 
-The Phase 1-A revision is `0001_initial_tenancy`. It creates the three tenancy tables and the reserved
-membership RLS policy. It contains no seed rows.
+The Phase 1-B Stage 2 identity revisions are `0002_oidc_identity_columns` and
+`0003_oidc_pair_constraint`. The pair check allows both identity fields to be NULL or both to be set,
+and rejects half-configured mappings. Migration execution uses the `eaos` bootstrap role. The API
+entrypoint never runs Alembic.
 
 To reset only local containers and data:
 

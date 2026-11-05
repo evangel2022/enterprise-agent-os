@@ -1,0 +1,10 @@
+# Test/CI-only Keycloak overlay.
+#
+# The base Compose topology does not import any realm. This overlay is the only
+# tracked topology that mounts the test realm and must not be used for
+# production deployment.
+services:
+  keycloak:
+    command: ["start-dev", "--http-port=8080", "--import-realm"]
+    volumes:
+      - ./infrastructure/keycloak/realms:/opt/keycloak/data/import:ro

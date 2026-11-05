@@ -1,0 +1,21 @@
+lockfile_sha256_before:
+pnpm-lock.yaml 6FE9372839A6D610F61501B97AAACA6D5538036B97B18110AE0BF46F72E5CAD4
+backend/uv.lock 0F79249000CF1C830DC7122830D56A5A63CB71B552B853693C394F69F08E3288
+
+lockfile_sha256_after:
+pnpm-lock.yaml 9A004C7617258702A9710C35EA2301235DEF3216012702E6F089AE4412F884DE
+backend/uv.lock 89ABECE34C6B526DFC5C489D04276DC3F4B66531403C76BBA6AFC6276A319CF7
+
+frontend_locked:
+oidc-client-ts=3.5.0
+react-oidc-context=3.3.1
+
+backend_locked:
+pyjwt=2.15.1
+cryptography=50.0.2
+pyjwt_crypto_extra=installed
+
+frozen_install_results:
+pnpm install --frozen-lockfile = pass
+uv sync --directory backend --frozen = pass
+version_smoke = pass

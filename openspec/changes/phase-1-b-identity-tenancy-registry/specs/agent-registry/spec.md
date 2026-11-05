@@ -11,7 +11,7 @@ without implying Agent execution or retaining the read-only seed projection.
 
 The system SHALL persist Agents in PostgreSQL. Every Agent SHALL belong to exactly one verified tenant
 and SHALL store a UUID ID, tenant ID, slug, name, description, agent type, lifecycle status, risk level,
-validated configuration, creator, revision, and timestamps.
+validated configuration, creator, revision, archive metadata, and timestamps.
 
 #### Scenario: Created Agent is persisted
 
@@ -28,9 +28,10 @@ validated configuration, creator, revision, and timestamps.
 - **THEN** the Agent is owned by tenant A
 - **AND** the caller's local user identity is recorded as creator
 
-### Requirement: Tenant slugs are unique
+### Requirement: Tenant slugs are unique and permanently reserved
 
-Within a tenant, Agent slug SHALL be unique and immutable after creation. Agent IDs SHALL be UUIDs.
+Within a tenant, Agent slug SHALL be unique and immutable after creation. A slug SHALL remain reserved
+after archive or restore and SHALL NOT be reused by a later Agent. Agent IDs SHALL be UUIDs.
 
 #### Scenario: Duplicate slug
 
@@ -50,6 +51,13 @@ Within a tenant, Agent slug SHALL be unique and immutable after creation. Agent 
 - **GIVEN** an existing Agent
 - **WHEN** an update attempts to change its slug
 - **THEN** the API rejects the change
+
+#### Scenario: Archived slug cannot be reused
+
+- **GIVEN** an Agent with slug `recon` has been archived in tenant A
+- **WHEN** a new Agent is created in tenant A with slug `recon`
+- **THEN** the API returns a conflict error
+- **AND** the original archived record remains associated with the slug
 
 ### Requirement: Agent configuration is validated
 
@@ -117,7 +125,8 @@ updated actor and timestamp.
 ### Requirement: Agent lifecycle transitions are explicit
 
 Agent lifecycle SHALL use `draft`, `active`, `disabled`, and `archived`. New Agents SHALL begin as
-`draft`. Only declared transitions SHALL be accepted, and archived Agents SHALL be terminal.
+`draft`. Only declared transitions SHALL be accepted. Archived Agents MAY be restored only by
+Owner/Admin to `draft`; they SHALL NOT be unarchived through a normal status change.
 
 #### Scenario: Activation
 
@@ -139,31 +148,73 @@ Agent lifecycle SHALL use `draft`, `active`, `disabled`, and `archived`. New Age
 - **THEN** the API denies the status change
 - **AND** the Agent metadata remains editable according to their scope
 
-### Requirement: Agent deletion follows role and lifecycle rules
+#### Scenario: Restore an archived Agent
 
-Hard deletion SHALL require owner/admin authorization and SHALL be limited according to the approved
-lifecycle rules. Cross-tenant deletion SHALL be impossible.
+- **GIVEN** an Owner/Admin and an archived Agent in their tenant
+- **WHEN** they invoke restore with a valid reason
+- **THEN** the Agent becomes `draft`
+- **AND** a restore lifecycle event records the actor, time, reason, and request ID
+- **AND** the previous archive event remains intact
 
-#### Scenario: Authorized deletion
+### Requirement: Archiving is the default deletion behavior
 
-- **GIVEN** an owner or admin in tenant A and an eligible Agent
-- **WHEN** they delete the Agent
-- **THEN** the Agent is removed from tenant A's registry
-- **AND** subsequent detail retrieval returns not found
+`DELETE` SHALL archive an Agent rather than physically delete it. It SHALL require Owner/Admin
+authorization and a non-empty reason, and SHALL record actor, time, reason, request ID, and lifecycle
+state. Archived records SHALL remain in the registry and SHALL be the only eligible source for a future
+physical purge.
 
-#### Scenario: Cross-tenant deletion
+#### Scenario: Authorized archive
+
+- **GIVEN** an owner or admin in tenant A and an active Agent
+- **WHEN** they delete the Agent with a valid reason
+- **THEN** the Agent becomes archived but remains stored
+- **AND** the archive fields identify the actor and time
+- **AND** an append-only archive event contains the reason and request ID
+- **AND** the Agent can be retrieved as an archived record
+
+#### Scenario: Missing archive reason
+
+- **GIVEN** an authorized administrator
+- **WHEN** they attempt archive without a non-empty reason
+- **THEN** the API returns HTTP 422
+- **AND** the Agent remains unchanged
+
+#### Scenario: Cross-tenant archive or restore
 
 - **GIVEN** an authenticated user with access only to tenant A
-- **WHEN** they attempt to delete a tenant B Agent
+- **WHEN** they attempt to archive or restore a tenant B Agent
 - **THEN** the API denies the operation without disclosing the Agent
 - **AND** the tenant B Agent remains unchanged
 
-#### Scenario: Viewer or developer deletion attempt
+#### Scenario: Viewer or developer archive attempt
 
 - **GIVEN** a viewer or developer in tenant A
-- **WHEN** they attempt to delete an Agent
+- **WHEN** they attempt to archive or restore an Agent
 - **THEN** the API denies the request
 - **AND** the record remains
+
+#### Scenario: No ordinary physical delete
+
+- **GIVEN** an archived Agent with lifecycle history and future runtime/audit references
+- **WHEN** any normal registry API is used
+- **THEN** no physical purge is available
+- **AND** historical associations cannot be silently removed
+- **AND** any future purge is an explicitly approved Owner-only process that preserves tombstone history
+  and the permanently reserved slug
+
+### Requirement: Lifecycle actions are recorded append-only
+
+Every Agent archive, restore, and lifecycle transition SHALL append an immutable lifecycle record with
+tenant, Agent, action, prior/resulting state, actor, timestamp, reason where required, and request ID.
+The record SHALL NOT be mutable or deletable through the application runtime.
+
+#### Scenario: Lifecycle history durability
+
+- **GIVEN** an Agent has been created, updated, archived, and restored
+- **WHEN** its lifecycle records are inspected
+- **THEN** each event remains present and ordered by occurrence time
+- **AND** the application database role cannot update or delete those events
+- **AND** archive and restore reasons and actors are available for verification
 
 ### Requirement: Agent errors use the standard API contract
 
@@ -185,8 +236,8 @@ response envelope and appropriate HTTP status codes without exposing protected o
 
 ### Requirement: Console manages only real registry data
 
-The Console SHALL load Agent lists, summaries, details, create/edit forms, lifecycle controls, and
-deletion from the real authenticated API. All seed labels, notices, and read-only Agent limitations
+The Console SHALL load Agent lists, summaries, details, create/edit forms, lifecycle controls, archive,
+and restore from the real authenticated API. All seed labels, notices, and read-only Agent limitations
 SHALL be removed once the persistent registry is active.
 
 #### Scenario: Console Agent creation
@@ -194,6 +245,13 @@ SHALL be removed once the persistent registry is active.
 - **GIVEN** an authorized developer, admin, or owner is signed in to a verified tenant
 - **WHEN** they complete the Agent creation form
 - **THEN** the Agent is created through the API and appears in that tenant's persisted list
+
+#### Scenario: Console archive and restore
+
+- **GIVEN** an admin or owner is viewing an archived or active Agent in tenant A
+- **WHEN** they choose archive or restore and provide a reason
+- **THEN** the action is sent to the real API and the returned status is reflected in the UI
+- **AND** the developer/viewer UI does not offer unauthorized actions
 
 #### Scenario: Unauthenticated browser
 

@@ -1,0 +1,71 @@
+FINAL STAGE 1 GIT SCOPE
+Captured: 2026-11-05T19:17:00+08:00
+
+=== HEAD ===
+
+060755cb8a46eef74f54ca3a494acf915a7d0254
+
+=== BRANCH ===
+
+master
+
+=== STATUS ===
+
+ M apps/console/package.json
+ M backend/pyproject.toml
+ M backend/uv.lock
+ M docs/ADR/0007-oidc-identity.md
+ M docs/ADR/0008-tenant-isolation-and-rls.md
+ M docs/ADR/0009-persistent-agent-registry.md
+ M openspec/changes/phase-1-b-identity-tenancy-registry/design.md
+ M openspec/changes/phase-1-b-identity-tenancy-registry/proposal.md
+ M openspec/changes/phase-1-b-identity-tenancy-registry/specs/agent-registry/spec.md
+ M openspec/changes/phase-1-b-identity-tenancy-registry/specs/identity-authentication/spec.md
+ M openspec/changes/phase-1-b-identity-tenancy-registry/specs/tenant-isolation/spec.md
+ M openspec/changes/phase-1-b-identity-tenancy-registry/tasks.md
+ M pnpm-lock.yaml
+?? PHASE-1B-STAGE-1-IMPLEMENTATION-REPORT.md
+?? openspec/changes/phase-1-b-identity-tenancy-registry/STAGE-1-BASELINE-REPORT.md
+?? openspec/changes/phase-1-b-identity-tenancy-registry/STAGE-1-DEPENDENCY-BASELINE.md
+?? openspec/changes/phase-1-b-identity-tenancy-registry/STAGE-1-DESIGN-RECONCILIATION.md
+?? openspec/changes/phase-1-b-identity-tenancy-registry/evidence/
+
+=== DIFFSTAT ===
+
+ apps/console/package.json                          |   2 +
+ backend/pyproject.toml                             |   2 +
+ backend/uv.lock                                    | 100 +++++++++
+ docs/ADR/0007-oidc-identity.md                     |  49 ++++-
+ docs/ADR/0008-tenant-isolation-and-rls.md          | 137 +++++++++---
+ docs/ADR/0009-persistent-agent-registry.md         | 160 +++++++++-----
+ .../phase-1-b-identity-tenancy-registry/design.md  | 230 +++++++++++++--------
+ .../proposal.md                                    |  87 +++++---
+ .../specs/agent-registry/spec.md                   |  94 +++++++--
+ .../specs/identity-authentication/spec.md          |  48 +++++
+ .../specs/tenant-isolation/spec.md                 |  73 ++++++-
+ .../phase-1-b-identity-tenancy-registry/tasks.md   | 138 ++++++++-----
+ pnpm-lock.yaml                                     |  32 +++
+ 13 files changed, 876 insertions(+), 276 deletions(-)
+
+=== CHANGED TRACKED FILES ===
+
+apps/console/package.json
+backend/pyproject.toml
+backend/uv.lock
+docs/ADR/0007-oidc-identity.md
+docs/ADR/0008-tenant-isolation-and-rls.md
+docs/ADR/0009-persistent-agent-registry.md
+openspec/changes/phase-1-b-identity-tenancy-registry/design.md
+openspec/changes/phase-1-b-identity-tenancy-registry/proposal.md
+openspec/changes/phase-1-b-identity-tenancy-registry/specs/agent-registry/spec.md
+openspec/changes/phase-1-b-identity-tenancy-registry/specs/identity-authentication/spec.md
+openspec/changes/phase-1-b-identity-tenancy-registry/specs/tenant-isolation/spec.md
+openspec/changes/phase-1-b-identity-tenancy-registry/tasks.md
+pnpm-lock.yaml
+
+=== APP/SOURCE/MIGRATION/COMPOSE CHANGES (expected empty) ===
+
+NONE
+
+=== COMMITS CREATED BY STAGE ===
+NONE

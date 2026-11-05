@@ -1,0 +1,4 @@
+file=E:\openSpec\enterprise-agent-os\openspec\changes\phase-1-b-identity-tenancy-registry\evidence\stage-2-closure\backup\enterprise_agent_os_pre_0003_20261105T202335.dump
+size=10585
+sha256=B6C32B2436046907ADC5C3D523FC49BBF720908A4ED8866768DDEFBC11A181FA
+head=0002_oidc_identity_columns

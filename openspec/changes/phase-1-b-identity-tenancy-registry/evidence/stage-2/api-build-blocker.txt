@@ -1,0 +1,16 @@
+captured_at=2026-11-05T20:00:00+08:00
+build_attempt_1=aborted_after_stall (api-runtime-role.log)
+build_attempt_2=aborted_after_stall (api-build-retry.log; pydantic-core completed after 678s, other large downloads did not progress)
+blocked_packages=cryptography, uvloop, sqlalchemy, asyncpg
+blocked_source=files.pythonhosted.org large package downloads from Docker/buildkit
+network_probe=pypi.org simple endpoint returned HTTP 200; generic Docker network works
+api_image_old_id=sha256:4c0ea822defa5683912a84cd017b53cfdc0486766c29080f3361ca723c8c5415
+api_image_old_created=2026-11-05T05:07:23.602002046Z
+api_runtime_user=eaos
+api_uses_app_password=False
+api_uses_bootstrap_password=True
+api_runtime_switch=NONE
+api_image_stale=yes
+api_source_entrypoint_contains_alembic=False
+api_source_entrypoint_syntax=pass
+reason=Docker image dependency download stalled; the API was not switched and no runtime-switch claim is made

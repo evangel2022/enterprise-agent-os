@@ -68,12 +68,13 @@ cd E:\openSpec\enterprise-agent-os
 pwsh -NoProfile -File scripts/bootstrap.ps1
 ```
 
-The bootstrap creates an untracked `.env` with a random local database password, installs the pnpm
-workspace from the frozen lockfile, and syncs the Python 3.12 environment from `backend/uv.lock`.
+The bootstrap creates an untracked `.env` with random local database, application-role, and Keycloak
+secrets, installs the pnpm workspace from the frozen lockfile, and syncs the Python 3.12 environment
+from `backend/uv.lock`. Existing `.env` values are preserved and only missing keys are added.
 
 ### 2. Run the two development processes
 
-Terminal 1 — infrastructure, migrations, and FastAPI:
+Terminal 1 — infrastructure, explicit migrations, and FastAPI:
 
 ```powershell
 pwsh -NoProfile -File scripts/dev-api.ps1
@@ -91,7 +92,7 @@ Equivalent raw commands:
 
 ```powershell
 docker compose up -d --wait postgres redis opa
-uv run --directory backend alembic upgrade head
+pwsh -NoProfile -File scripts/migrate.ps1
 uv run --directory backend uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 pnpm --filter @eaos/console dev
 ```
@@ -99,11 +100,27 @@ pnpm --filter @eaos/console dev
 ### Optional full container stack
 
 ```powershell
+pwsh -NoProfile -File scripts/migrate.ps1
 docker compose --profile app up -d --build
 ```
 
 Open **http://127.0.0.1:5173**. Nginx serves the built Console and proxies `/api/` to the API
-container. The API container runs Alembic at startup as an unprivileged user.
+container. The API container starts Uvicorn only; migrations are an explicit bootstrap-role step.
+Stage 1/2 runtime configuration uses the least-privilege app role for API traffic.
+
+The API image accepts `PYPI_INDEX_URL` (default `https://pypi.org/simple`) as a build argument. The
+Dockerfile exports pinned hashes from `backend/uv.lock` and installs with `--require-hashes`; a
+trusted mirror can be configured in `.env` when the default package CDN is unavailable.
+
+### Optional Keycloak test infrastructure
+
+```powershell
+docker compose -f docker-compose.yml -f docker-compose.test.yml --profile keycloak up -d --wait keycloak-db keycloak
+pwsh -NoProfile -File scripts/provision-keycloak-test.ps1
+```
+
+The test realm is mounted only by `docker-compose.test.yml`; the base topology imports no realm. The
+test realm/client are not application authentication and do not authorize any API route.
 
 ## API
 

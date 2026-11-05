@@ -1,6 +1,6 @@
 # ADR-0007: OIDC Identity with Keycloak
 
-- **Status:** Proposed — awaiting user confirmation
+- **Status:** Accepted — Keycloak infrastructure implemented in Stage 2; application OIDC pending
 - **Date:** 2026-11-05
 - **Phase:** 1-B
 - **Related:** [Phase 1-B audit](../PHASE-1B-AUDIT.md), OpenSpec change
@@ -36,12 +36,44 @@ production credentials. Tokens must not be trusted merely because they decode.
 - Logout uses RP-initiated logout and clears all in-memory auth and tenant state plus tenant-scoped
   query caches.
 
-### Proposed dependency choices
+### Direct Access Grant isolation
+
+The following boundaries are mandatory:
+
+- Direct Access Grant (resource-owner password grant) is permitted **only** in the dedicated
+  `enterprise-agent-os-test` realm and a dedicated test-only client.
+- The normal development realm, the public SPA client, and any production realm/client MUST NOT enable
+  direct access grants.
+- Browser sign-in MUST use Authorization Code + PKCE only; direct grant is never a product login path.
+- The test realm is imported only in an explicit test/CI profile and is never part of documented
+  production deployment.
+- Test passwords and client credentials are supplied only by a controlled test environment through
+  ignored environment variables or CI secret storage; no test password is stored in the repository.
+- Test identities, tenants, and data are isolated from development and production data.
+- Test tokens are issued by a real Keycloak instance and must pass the same cryptographic validation as
+  browser tokens; no locally forged acceptance tokens are permitted.
+- Test client configuration must be reviewed so it cannot be enabled accidentally in production.
+
+### Global identity and privacy boundary
+
+- The canonical user key is the unique tuple `(oidc_issuer, oidc_subject)`; email is never used as an
+  identity lookup or account-linking key.
+- There is no JIT provisioning. An unknown or inactive local user receives HTTP 403 and no local record
+  is created.
+- Identity reads are confined to a dedicated Identity Repository boundary and authentication service;
+  ordinary business handlers do not query the users table directly.
+- No ordinary business API lists, searches, or looks up arbitrary users.
+- Ordinary business responses do not include email addresses, OIDC issuer/subject values, or raw token
+  claims.
+- `users` is a global identity directory, not a tenant-owned table; it is never treated as
+  tenant-isolated and is protected by least-privilege database access and API non-exposure.
+
+### Locked dependency choices
 
 - Frontend: `oidc-client-ts` 3.5.0 with `react-oidc-context` 3.3.1.
 - Backend: `PyJWT[crypto]` 2.15.1 with `cryptography` 50.0.2 and the existing `httpx` client for JWKS.
-- These versions were availability/peer checked during planning; they must be locked and verified
-  during implementation.
+- These dependency versions have been added and locked; no OIDC implementation may be started before
+  Stage 2 approval. Installation proves dependency availability, not OIDC functional acceptance.
 
 ### Token validation
 
@@ -73,14 +105,17 @@ JWKS handling:
 ### Local principal mapping
 
 - Add unique identity fields to local users: `(oidc_issuer, oidc_subject)`.
-- Resolve the local user by both fields, never by email or preferred username.
+- Resolve the local user only through the dedicated Identity Repository by both fields, never by email
+  or preferred username.
 - Do not automatically create users on first login (no JIT provisioning) in Phase 1-B.
 - Do not link a new subject to an existing account by email.
 - Inactive local users are denied.
 - A valid token for an unknown local user receives `403` (`user_not_provisioned`), not a new user record.
 - Production provisioning remains an explicit operational prerequisite outside this phase. A
-  development-only provisioning script may create known test identities using real Keycloak Admin
-  APIs and explicitly dev-only credentials.
+  development-only provisioning script may create known test identities using real Keycloak Admin APIs
+  and explicitly dev-only credentials.
+- User email, issuer, subject, and raw claims are not exposed through ordinary business responses. The
+  current-user endpoint returns only the authenticated user's minimal local profile and memberships.
 
 ### Errors and public routes
 

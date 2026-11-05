@@ -40,7 +40,7 @@ app/repositories/   repository protocols and SQLAlchemy implementations
 app/services/       health probes, seed catalog, tenancy rules
 app/schemas/        API and seed Pydantic schemas
 app/data/           version-controlled read-only agent seed manifest
-migrations/         Alembic config and 0001 initial tenancy revision
+migrations/         Alembic config, 0001 tenancy, 0002 identity columns, 0003 pair constraint
 tests/              pytest suite
 ```
 

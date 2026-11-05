@@ -1,6 +1,6 @@
 # Architecture
 
-**Status:** Phase 1-A baseline  
+**Status:** Phase 1-A baseline plus Phase 1-B Stage 2 database/Keycloak infrastructure
 **Last updated:** 2026-11-05
 
 ## 1. System context
@@ -27,8 +27,10 @@ policy management, and operations evidence are intentionally absent.
       └───────────────────┘  └───────────────────┘  └─────────────────────┘
 ```
 
-There is no Keycloak, MinIO, OpenTelemetry collector, agent runtime, MCP gateway, or vector store in
-Phase 1-A.
+There is no MinIO, OpenTelemetry collector, agent runtime, MCP gateway, or vector store in Phase 1-A.
+Stage 2 adds an optional Keycloak 26.8.1 test infrastructure and a separate Keycloak PostgreSQL
+database, plus a non-superuser application DB role; it does not add application OIDC authentication,
+authorization middleware, RLS integration, or Agent persistence to the API.
 
 ## 2. Repository boundaries
 

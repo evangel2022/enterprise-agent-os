@@ -72,11 +72,11 @@ using transaction-local PostgreSQL settings. Session-level tenant state SHALL NO
 ### Requirement: PostgreSQL RLS enforces tenant boundaries
 
 Tenant-sensitive tables SHALL have row-level security enabled and forced for the application role, and
-RLS SHALL filter reads and writes based on the validated context.
+RLS SHALL require both validated tenant context and current-user tenant membership for reads and writes.
 
 #### Scenario: Tenant-local access
 
-- **GIVEN** a verified context for tenant A
+- **GIVEN** a verified context for tenant A and a current user who is a member of tenant A
 - **WHEN** tenant A's user reads or writes tenant A records
 - **THEN** the operation succeeds subject to the user's role permissions
 
@@ -90,21 +90,49 @@ RLS SHALL filter reads and writes based on the validated context.
 #### Scenario: Cross-tenant update or delete
 
 - **GIVEN** a verified context for tenant A
-- **WHEN** an update or delete targets a tenant B record
+- **WHEN** an update or archive/restore operation targets a tenant B record
 - **THEN** the operation affects zero rows or is rejected
 - **AND** tenant B data is unchanged
 
+#### Scenario: Wrong tenant context
+
+- **GIVEN** a valid user context and a tenant GUC for a tenant where that user has no membership
+- **WHEN** a tenant-scoped database query or write executes
+- **THEN** no tenant-owned or lifecycle rows are visible
+- **AND** writes are rejected
+
+#### Scenario: Wrong user/tenant combination
+
+- **GIVEN** a user GUC for a member of tenant A and a tenant GUC for tenant B
+- **WHEN** an agent query or write executes
+- **THEN** RLS denies access even though both individual values are syntactically valid
+- **AND** no application filter is required for the database to reject the combination
+
 ### Requirement: Missing context defaults to deny
 
-The absence of a validated user or tenant context SHALL deny access to tenant-sensitive rows and
-writes; it SHALL NOT be interpreted as unrestricted or cross-tenant access.
+The absence of a validated user or tenant context SHALL deny access to tenant-sensitive rows and writes;
+it SHALL NOT be interpreted as unrestricted or cross-tenant access.
 
 #### Scenario: Direct query without context
 
-- **GIVEN** an application-role database connection with no tenant context
-- **WHEN** it queries tenant or agent tables
-- **THEN** no tenant-owned rows are visible
+- **GIVEN** an application-role database connection with no user or tenant context
+- **WHEN** it queries tenant membership, tenant, Agent, or lifecycle tables
+- **THEN** no protected rows are visible
 - **AND** inserts or updates requiring a tenant are rejected
+
+#### Scenario: Missing user context only
+
+- **GIVEN** an application-role connection with a tenant GUC but no user GUC
+- **WHEN** it queries Agent records
+- **THEN** no Agent rows are visible
+- **AND** writes are rejected
+
+#### Scenario: Missing tenant context only
+
+- **GIVEN** an application-role connection with a valid user GUC but no tenant GUC
+- **WHEN** it queries Agent records
+- **THEN** no Agent rows are visible
+- **AND** writes are rejected
 
 #### Scenario: Membership lookup bootstrap
 
@@ -112,6 +140,33 @@ writes; it SHALL NOT be interpreted as unrestricted or cross-tenant access.
 - **WHEN** the backend reads its own memberships
 - **THEN** only membership rows for that principal are visible
 - **AND** the policy does not recursively query tenant membership through another tenant policy
+
+### Requirement: Pooled connections cannot retain or cross tenant context
+
+Transaction-local context and connection reuse SHALL prevent tenant context leakage between requests,
+including rollback and concurrent reuse scenarios.
+
+#### Scenario: Sequential pool reuse
+
+- **GIVEN** a single pooled connection used first for tenant A, then without context, then for tenant B
+- **WHEN** each operation completes
+- **THEN** the context-free operation sees no tenant data
+- **AND** the tenant B operation sees only tenant B data
+- **AND** tenant A context does not survive the completed transaction
+
+#### Scenario: Concurrent pool isolation
+
+- **GIVEN** concurrent tenant A and tenant B requests sharing a small connection pool
+- **WHEN** both execute tenant-scoped queries
+- **THEN** each request sees only its own tenant's data
+- **AND** no request can observe the other request's GUC state
+
+#### Scenario: Rollback cleanup
+
+- **GIVEN** a tenant A transaction that raises and rolls back after context is set
+- **WHEN** the connection is reused
+- **THEN** both user and tenant GUCs are absent
+- **AND** a subsequent query cannot see tenant A data
 
 ### Requirement: Tenant roles govern permitted actions
 
@@ -135,7 +190,7 @@ SHALL authorize tenant capabilities from the verified membership role.
 #### Scenario: Tenant administrator
 
 - **GIVEN** a user with owner or admin role in tenant A
-- **WHEN** they manage tenant A Agents, including lifecycle and deletion
+- **WHEN** they manage tenant A Agents, including lifecycle, archive, and restore
 - **THEN** the operations are authorized according to the Agent rules
 - **AND** the same operations remain denied in tenant B
 

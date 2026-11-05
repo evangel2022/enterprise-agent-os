@@ -1,0 +1,10 @@
+node=v26.13.0
+pnpm=12.9.1
+python_default=3.14.4
+python_312=3.12.10
+uv=0.12.3
+docker_engine=29.9.2
+docker_compose=v5.6.1
+git=2.56.0.windows.3
+openspec=1.16.0
+backend_requires_python=>=3.12,<3.13

@@ -7,10 +7,12 @@ requires-python = ">=3.12,<3.13"
 dependencies = [
   "alembic==1.16.4",
   "asyncpg==0.30.0",
+  "cryptography==50.0.2",
   "fastapi==0.116.1",
   "httpx==0.28.1",
   "pydantic==2.11.7",
   "pydantic-settings==2.10.1",
+  "pyjwt[crypto]==2.15.1",
   "redis==6.2.0",
   "sqlalchemy[asyncio]==2.0.41",
   "uvicorn[standard]==0.35.0",

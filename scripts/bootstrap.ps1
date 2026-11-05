@@ -10,8 +10,74 @@ $ErrorActionPreference = "Stop"
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 Push-Location $repoRoot
 
+function New-LocalSecret {
+    $bytes = [byte[]]::new(32)
+    [System.Security.Cryptography.RandomNumberGenerator]::Fill($bytes)
+    return [Convert]::ToBase64String($bytes).TrimEnd("=").Replace("+", "-").Replace("/", "_")
+}
+
+function Read-EnvLines {
+    param([string]$Path)
+    if (-not (Test-Path -LiteralPath $Path)) {
+        return @()
+    }
+    return @(Get-Content -LiteralPath $Path)
+}
+
+function Set-EnvLine {
+    param(
+        [System.Collections.Generic.List[string]]$Lines,
+        [string]$Key,
+        [string]$Value
+    )
+
+    $pattern = "^\s*" + [regex]::Escape($Key) + "\s*="
+    for ($index = 0; $index -lt $Lines.Count; $index++) {
+        if ($Lines[$index] -match $pattern) {
+            $Lines[$index] = "$Key=$Value"
+            return
+        }
+    }
+    $Lines.Add("$Key=$Value") | Out-Null
+}
+
+function Get-EnvValue {
+    param(
+        [System.Collections.Generic.List[string]]$Lines,
+        [string]$Key
+    )
+
+    $pattern = "^\s*" + [regex]::Escape($Key) + "\s*=(.*)$"
+    for ($index = 0; $index -lt $Lines.Count; $index++) {
+        if ($Lines[$index] -match $pattern) {
+            return $matches[1].Trim()
+        }
+    }
+    return $null
+}
+
+$examplePath = Join-Path $repoRoot ".env.example"
+$envPath = Join-Path $repoRoot ".env"
+$secretKeys = @(
+    "POSTGRES_PASSWORD",
+    "APP_DB_PASSWORD",
+    "KEYCLOAK_DB_PASSWORD",
+    "KEYCLOAK_ADMIN_PASSWORD",
+    "KEYCLOAK_TEST_USER_PASSWORD"
+)
+$defaultValues = [ordered]@{
+    APP_DB_USER = "eaos_app"
+    KEYCLOAK_HTTP_PORT = "8180"
+    KEYCLOAK_DB_NAME = "keycloak"
+    KEYCLOAK_DB_USER = "keycloak"
+    KEYCLOAK_ADMIN_USER = "admin"
+    KEYCLOAK_TEST_REALM = "enterprise-agent-os-test"
+    KEYCLOAK_TEST_DIRECT_CLIENT = "enterprise-agent-os-test-direct"
+    KEYCLOAK_TEST_USER = "test-owner"
+}
+
 try {
-    Write-Host "Enterprise Agent OS — Phase 1-A bootstrap" -ForegroundColor Cyan
+    Write-Host "Enterprise Agent OS — bootstrap" -ForegroundColor Cyan
     Write-Host "Repository: $repoRoot"
 
     foreach ($commandName in @("node", "pnpm", "uv")) {
@@ -20,24 +86,43 @@ try {
         }
     }
 
-    $envFile = Join-Path $repoRoot ".env"
-    $envExample = Join-Path $repoRoot ".env.example"
+    if (-not (Test-Path -LiteralPath $examplePath)) {
+        throw ".env.example is missing; cannot create or update a local environment file."
+    }
 
-    if (-not (Test-Path $envFile)) {
-        if (-not (Test-Path $envExample)) {
-            throw ".env.example is missing; cannot create a local environment file."
+    $isNew = -not (Test-Path -LiteralPath $envPath)
+    $sourceLines = if ($isNew) { Read-EnvLines -Path $examplePath } else { Read-EnvLines -Path $envPath }
+    $lines = [System.Collections.Generic.List[string]]::new()
+    foreach ($line in $sourceLines) {
+        $lines.Add($line) | Out-Null
+    }
+
+    $generated = [System.Collections.Generic.List[string]]::new()
+    foreach ($key in $secretKeys) {
+        $existing = Get-EnvValue -Lines $lines -Key $key
+        if ([string]::IsNullOrWhiteSpace($existing) -or $existing -eq "replace-with-a-local-secret") {
+            Set-EnvLine -Lines $lines -Key $key -Value (New-LocalSecret)
+            $generated.Add($key) | Out-Null
         }
+    }
 
-        $bytes = [byte[]]::new(32)
-        [System.Security.Cryptography.RandomNumberGenerator]::Fill($bytes)
-        $password = [Convert]::ToBase64String($bytes).TrimEnd("=").Replace("+", "-").Replace("/", "_")
-        $contents = Get-Content -LiteralPath $envExample -Raw
-        $contents = $contents.Replace("replace-with-a-local-secret", $password)
-        [System.IO.File]::WriteAllText($envFile, $contents, [System.Text.UTF8Encoding]::new($false))
-        Write-Host "Created .env with a generated local database password (not printed)." -ForegroundColor Green
+    foreach ($entry in $defaultValues.GetEnumerator()) {
+        $existing = Get-EnvValue -Lines $lines -Key $entry.Key
+        if ([string]::IsNullOrWhiteSpace($existing)) {
+            Set-EnvLine -Lines $lines -Key $entry.Key -Value $entry.Value
+        }
+    }
+
+    $utf8 = [System.Text.UTF8Encoding]::new($false)
+    [System.IO.File]::WriteAllText($envPath, (($lines -join [Environment]::NewLine) + [Environment]::NewLine), $utf8)
+    if ($isNew) {
+        Write-Host "Created .env with generated local secrets." -ForegroundColor Green
+    }
+    elseif ($generated.Count -gt 0) {
+        Write-Host "Updated .env additively; generated missing secrets: $($generated -join ', ')" -ForegroundColor Green
     }
     else {
-        Write-Host ".env already exists; leaving it unchanged." -ForegroundColor Yellow
+        Write-Host ".env already contains all required Stage 2 keys; secrets were left unchanged." -ForegroundColor Yellow
     }
 
     if (-not $SkipInstall) {
@@ -55,9 +140,11 @@ try {
     }
 
     Write-Host ""
-    Write-Host "Bootstrap complete." -ForegroundColor Green
+    Write-Host "Bootstrap complete. Secrets are written only to ignored .env." -ForegroundColor Green
     Write-Host ""
-    Write-Host "Next steps (two terminals):"
+    Write-Host "Next steps:"
+    Write-Host "  pwsh -NoProfile -File scripts/migrate.ps1"
+    Write-Host "  pwsh -NoProfile -File scripts/bootstrap-stage2.ps1"
     Write-Host "  pwsh -NoProfile -File scripts/dev-api.ps1"
     Write-Host "  pwsh -NoProfile -File scripts/dev-console.ps1"
     Write-Host ""

@@ -1,0 +1,43 @@
+{
+  "name": "enterprise-agent-os",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Enterprise Agent OS — private-cloud agent governance workspace",
+  "packageManager": "pnpm@12.9.1",
+  "engines": {
+    "node": ">=22.12.0",
+    "pnpm": ">=10.0.0"
+  },
+  "scripts": {
+    "dev": "pnpm --filter @eaos/console dev",
+    "build": "pnpm -r --if-present build",
+    "preview": "pnpm --filter @eaos/console preview",
+    "lint": "eslint . --max-warnings 0",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "typecheck": "pnpm -r --if-present typecheck",
+    "test": "pnpm -r --if-present test",
+    "test:e2e": "pnpm --filter @eaos/console test:e2e",
+    "test:e2e:ui": "pnpm --filter @eaos/console test:e2e:ui",
+    "screenshots": "pnpm --filter @eaos/console screenshots",
+    "backend:sync": "uv sync --directory backend",
+    "backend:lint": "uv run --directory backend ruff check .",
+    "backend:format": "uv run --directory backend ruff format .",
+    "backend:test": "uv run --directory backend pytest",
+    "backend:migrate": "uv run --directory backend alembic upgrade head",
+    "backend:dev": "uv run --directory backend uvicorn app.main:app --reload --host 127.0.0.1 --port 8000",
+    "validate": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build && pnpm backend:lint && pnpm backend:test"
+  },
+  "devDependencies": {
+    "@eslint/js": "9.39.4",
+    "@types/node": "24.12.0",
+    "eslint": "9.39.4",
+    "eslint-config-prettier": "10.1.8",
+    "eslint-plugin-react-hooks": "7.0.1",
+    "eslint-plugin-react-refresh": "0.5.2",
+    "globals": "17.4.0",
+    "prettier": "3.9.10",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.56.1"
+  }
+}

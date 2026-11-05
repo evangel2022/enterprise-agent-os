@@ -1,0 +1,9 @@
+              List of relations
+ Schema |        Name        | Type  | Owner 
+--------+--------------------+-------+-------
+ public | alembic_version    | table | eaos
+ public | tenant_memberships | table | eaos
+ public | tenants            | table | eaos
+ public | users              | table | eaos
+(4 rows)
+

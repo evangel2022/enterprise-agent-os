@@ -1,0 +1,13 @@
+HTTP/1.1 200 OK
+date: Thu, 05 Nov 2026 04:51:18 GMT
+server: uvicorn
+content-length: 473
+content-type: application/json
+x-request-id: 99b2668f-0e6d-4ed9-96bf-046560c906ac
+x-content-type-options: nosniff
+x-frame-options: DENY
+referrer-policy: no-referrer
+permissions-policy: camera=(), microphone=(), geolocation=()
+cache-control: no-store
+content-security-policy: default-src 'none'; frame-ancestors 'none'; base-uri 'none'
+

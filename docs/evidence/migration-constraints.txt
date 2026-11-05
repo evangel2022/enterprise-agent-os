@@ -1,0 +1,15 @@
+     table_name     |                 conname                 | contype 
+--------------------+-----------------------------------------+---------
+ alembic_version    | alembic_version_pkc                     | p
+ tenant_memberships | ck_tenant_memberships_role_allowed      | c
+ tenant_memberships | fk_tenant_memberships_tenant_id_tenants | f
+ tenant_memberships | fk_tenant_memberships_user_id_users     | f
+ tenant_memberships | pk_tenant_memberships                   | p
+ tenant_memberships | uq_tenant_memberships_tenant_user       | u
+ tenants            | ck_tenants_status_allowed               | c
+ tenants            | pk_tenants                              | p
+ tenants            | uq_tenants_slug                         | u
+ users              | pk_users                                | p
+ users              | uq_users_email                          | u
+(11 rows)
+

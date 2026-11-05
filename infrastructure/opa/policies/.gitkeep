@@ -1,0 +1,4 @@
+# Intentionally empty in Phase 1-A.
+#
+# This directory is mounted into OPA. Do not add production policies here; policy
+# management is out of scope until Phase 1-B.

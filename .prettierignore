@@ -1,0 +1,11 @@
+node_modules
+dist
+coverage
+playwright-report
+test-results
+pnpm-lock.yaml
+backend/uv.lock
+backend/.venv
+docs/screenshots
+docs/evidence
+.env

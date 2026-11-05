@@ -1,0 +1,5 @@
+ schemaname |     tablename      |             policyname              | cmd |                                         qual                                          
+------------+--------------------+-------------------------------------+-----+---------------------------------------------------------------------------------------
+ public     | tenant_memberships | tenant_memberships_tenant_isolation | ALL | (tenant_id = (NULLIF(current_setting('eaos.tenant_id'::text, true), ''::text))::uuid)
+(1 row)
+

@@ -1,0 +1,133 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  frontend:
+    name: Console (lint, types, Vitest, build)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.9.1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Format check
+        run: pnpm format:check
+      - name: Lint
+        run: pnpm lint
+      - name: Type-check
+        run: pnpm typecheck
+      - name: Unit tests
+        run: pnpm test
+      - name: Production build
+        run: pnpm build
+
+  backend:
+    name: API (Ruff, pytest)
+    runs-on: ubuntu-latest
+    env:
+      ENVIRONMENT: test
+      POSTGRES_PASSWORD: ci-test-only-password
+      REDIS_URL: redis://127.0.0.1:6379/0
+      OPA_URL: http://127.0.0.1:8181
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@v5
+        with:
+          version: "0.12.3"
+          enable-cache: true
+      - name: Install locked environment
+        run: uv sync --directory backend --frozen
+      - name: Ruff lint
+        run: uv run --directory backend ruff check .
+      - name: Ruff format
+        run: uv run --directory backend ruff format --check .
+      - name: pytest
+        run: uv run --directory backend pytest
+
+  e2e:
+    name: Playwright (real PostgreSQL, Redis, OPA)
+    runs-on: ubuntu-latest
+    needs: [frontend, backend]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.9.1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@v5
+        with:
+          version: "0.12.3"
+          enable-cache: true
+      - name: Install dependencies
+        run: |
+          pnpm install --frozen-lockfile
+          uv sync --directory backend --frozen
+      - name: Create ephemeral environment
+        run: |
+          POSTGRES_PASSWORD="$(openssl rand -hex 24)"
+          {
+            echo "ENVIRONMENT=development"
+            echo "LOG_LEVEL=INFO"
+            echo "POSTGRES_HOST=127.0.0.1"
+            echo "POSTGRES_PORT=5432"
+            echo "POSTGRES_DB=enterprise_agent_os"
+            echo "POSTGRES_USER=eaos"
+            echo "POSTGRES_PASSWORD=${POSTGRES_PASSWORD}"
+            echo "REDIS_URL=redis://127.0.0.1:6379/0"
+            echo "OPA_URL=http://127.0.0.1:8181"
+            echo "READINESS_TIMEOUT_SECONDS=2.0"
+            echo "API_CORS_ORIGINS=http://localhost:5173,http://127.0.0.1:5173,http://127.0.0.1:4173"
+            echo "VITE_API_BASE_URL=/api/v1"
+            echo "VITE_API_PROXY_TARGET=http://127.0.0.1:8000"
+          } > .env
+      - name: Start infrastructure
+        run: docker compose up -d --wait postgres redis opa
+      - name: Apply migrations
+        run: uv run --directory backend alembic upgrade head
+      - name: Install Chromium
+        run: pnpm --filter @eaos/console exec playwright install --with-deps chromium
+      - name: Run Playwright
+        env:
+          CI: "true"
+        run: pnpm test:e2e
+      - name: Upload Playwright report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            apps/console/playwright-report
+            apps/console/test-results
+            docs/screenshots
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Stop infrastructure
+        if: always()
+        run: docker compose down -v

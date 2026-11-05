@@ -1,0 +1,22 @@
+     table_name     | column_name  |        data_type         | is_nullable 
+--------------------+--------------+--------------------------+-------------
+ tenant_memberships | id           | uuid                     | NO
+ tenant_memberships | tenant_id    | uuid                     | NO
+ tenant_memberships | user_id      | uuid                     | NO
+ tenant_memberships | role         | character varying        | NO
+ tenant_memberships | created_at   | timestamp with time zone | NO
+ tenant_memberships | updated_at   | timestamp with time zone | NO
+ tenants            | id           | uuid                     | NO
+ tenants            | slug         | character varying        | NO
+ tenants            | name         | character varying        | NO
+ tenants            | status       | character varying        | NO
+ tenants            | created_at   | timestamp with time zone | NO
+ tenants            | updated_at   | timestamp with time zone | NO
+ users              | id           | uuid                     | NO
+ users              | email        | character varying        | NO
+ users              | display_name | character varying        | NO
+ users              | is_active    | boolean                  | NO
+ users              | created_at   | timestamp with time zone | NO
+ users              | updated_at   | timestamp with time zone | NO
+(18 rows)
+

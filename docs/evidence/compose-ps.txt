@@ -1,0 +1,4 @@
+NAME                             IMAGE                        COMMAND                  SERVICE    CREATED         STATUS                    PORTS
+enterprise-agent-os-opa-1        openpolicyagent/opa:1.22.0   "/opa run --server -…"   opa        6 minutes ago   Up 28 seconds (healthy)   127.0.0.1:8181->8181/tcp
+enterprise-agent-os-postgres-1   postgres:16-alpine           "docker-entrypoint.s…"   postgres   7 minutes ago   Up 7 minutes (healthy)    127.0.0.1:5432->5432/tcp
+enterprise-agent-os-redis-1      redis:7.4-alpine             "docker-entrypoint.s…"   redis      7 minutes ago   Up 7 minutes (healthy)    127.0.0.1:6379->6379/tcp

@@ -1,0 +1,7 @@
+      relname       | relrowsecurity | relforcerowsecurity 
+--------------------+----------------+---------------------
+ tenants            | f              | f
+ users              | f              | f
+ tenant_memberships | t              | t
+(3 rows)
+

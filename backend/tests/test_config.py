@@ -47,3 +47,74 @@ def test_opa_url_must_use_http(monkeypatch: MonkeyPatch) -> None:
 
     with raises(ValidationError):
         Settings()
+
+
+def test_oidc_is_disabled_when_absent() -> None:
+    settings = Settings(
+        _env_file=None,
+        postgres_password=SecretStr("test-only-database-password"),
+    )
+
+    assert settings.oidc_configured is False
+    assert settings.oidc_algorithms == ("RS256",)
+
+
+def test_partial_oidc_configuration_fails_closed() -> None:
+    with raises(ValidationError):
+        Settings(
+            _env_file=None,
+            postgres_password=SecretStr("test-only-database-password"),
+            oidc_issuer_url="http://localhost:8180/realms/enterprise-agent-os-test",
+        )
+
+
+def test_oidc_production_requires_https() -> None:
+    with raises(ValidationError):
+        Settings(
+            _env_file=None,
+            postgres_password=SecretStr("test-only-database-password"),
+            environment="production",
+            oidc_issuer_url="http://idp.example/realms/app",
+            oidc_audience="app-api",
+            oidc_jwks_url="http://idp.example/realms/app/protocol/openid-connect/certs",
+        )
+
+
+def test_oidc_production_rejects_unrelated_jwks_origin() -> None:
+    with raises(ValidationError):
+        Settings(
+            _env_file=None,
+            postgres_password=SecretStr("test-only-database-password"),
+            environment="production",
+            oidc_issuer_url="https://idp.example/realms/app",
+            oidc_audience="app-api",
+            oidc_jwks_url="https://unrelated.example/jwks",
+        )
+
+
+def test_oidc_local_container_service_may_differ_from_browser_issuer() -> None:
+    settings = Settings(
+        _env_file=None,
+        postgres_password=SecretStr("test-only-database-password"),
+        environment="development",
+        oidc_issuer_url="http://localhost:8180/realms/enterprise-agent-os-test",
+        oidc_audience="enterprise-agent-os-api",
+        oidc_jwks_url=(
+            "http://keycloak:8080/realms/enterprise-agent-os-test/protocol/openid-connect/certs"
+        ),
+    )
+
+    assert settings.oidc_configured is True
+
+
+def test_oidc_rejects_none_and_symmetric_algorithms() -> None:
+    for algorithms in ("none", "HS256", "RS256,HS256"):
+        with raises(ValidationError):
+            Settings(
+                _env_file=None,
+                postgres_password=SecretStr("test-only-database-password"),
+                oidc_issuer_url="http://localhost:8180/realms/app",
+                oidc_audience="app-api",
+                oidc_jwks_url=("http://localhost:8180/realms/app/protocol/openid-connect/certs"),
+                oidc_allowed_algorithms=algorithms,
+            )

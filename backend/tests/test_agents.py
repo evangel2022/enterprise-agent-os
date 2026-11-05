@@ -3,8 +3,8 @@ from __future__ import annotations
 from fastapi.testclient import TestClient
 
 
-def test_lists_seed_agents_and_labels_source(client: TestClient) -> None:
-    response = client.get("/api/v1/agents")
+def test_lists_seed_agents_and_labels_source(authenticated_client: TestClient) -> None:
+    response = authenticated_client.get("/api/v1/agents")
 
     assert response.status_code == 200
     body = response.json()
@@ -17,8 +17,8 @@ def test_lists_seed_agents_and_labels_source(client: TestClient) -> None:
     assert all(agent["read_only"] is True for agent in data["items"])
 
 
-def test_filters_seed_agents_by_status(client: TestClient) -> None:
-    response = client.get("/api/v1/agents", params={"status": "active"})
+def test_filters_seed_agents_by_status(authenticated_client: TestClient) -> None:
+    response = authenticated_client.get("/api/v1/agents", params={"status": "active"})
 
     assert response.status_code == 200
     data = response.json()["data"]
@@ -27,8 +27,8 @@ def test_filters_seed_agents_by_status(client: TestClient) -> None:
     assert {agent["status"] for agent in data["items"]} == {"active"}
 
 
-def test_searches_seed_agents_across_declared_metadata(client: TestClient) -> None:
-    response = client.get("/api/v1/agents", params={"search": "reconciliation"})
+def test_searches_seed_agents_across_declared_metadata(authenticated_client: TestClient) -> None:
+    response = authenticated_client.get("/api/v1/agents", params={"search": "reconciliation"})
 
     assert response.status_code == 200
     data = response.json()["data"]
@@ -36,8 +36,8 @@ def test_searches_seed_agents_across_declared_metadata(client: TestClient) -> No
     assert data["items"][0]["id"] == "invoice-reconciliation"
 
 
-def test_returns_agent_detail_from_real_api(client: TestClient) -> None:
-    response = client.get("/api/v1/agents/policy-research")
+def test_returns_agent_detail_from_real_api(authenticated_client: TestClient) -> None:
+    response = authenticated_client.get("/api/v1/agents/policy-research")
 
     assert response.status_code == 200
     payload = response.json()["data"]
@@ -49,8 +49,8 @@ def test_returns_agent_detail_from_real_api(client: TestClient) -> None:
     assert response.headers["X-Content-Type-Options"] == "nosniff"
 
 
-def test_unknown_seed_agent_returns_structured_404(client: TestClient) -> None:
-    response = client.get("/api/v1/agents/not-in-the-seed")
+def test_unknown_seed_agent_returns_structured_404(authenticated_client: TestClient) -> None:
+    response = authenticated_client.get("/api/v1/agents/not-in-the-seed")
 
     assert response.status_code == 404
     body = response.json()

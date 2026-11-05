@@ -33,14 +33,22 @@ try {
         $env:POSTGRES_PASSWORD = ($appPasswordLine -split "=", 2)[1].Trim()
     }
 
+    if ([string]::IsNullOrWhiteSpace($env:PLAYWRIGHT_AUTH_TOKEN)) {
+        throw (
+            "Stage 3 Playwright requires PLAYWRIGHT_AUTH_TOKEN from a real test-realm token. " +
+            "Use scripts/verify-oidc-api.ps1 for API auth checks; set the token only in the test " +
+            "process environment. Do not persist it in the repository."
+        )
+    }
+
     Write-Host "Installing Chromium for Playwright..." -ForegroundColor Cyan
     pnpm --filter @eaos/console exec playwright install chromium
     if ($LASTEXITCODE -ne 0) {
         throw "Playwright browser installation failed."
     }
 
-    Write-Host "Running Playwright E2E suite..." -ForegroundColor Green
-    pnpm test:e2e
+    Write-Host "Running authenticated Playwright behavior suite..." -ForegroundColor Green
+    pnpm --filter @eaos/console exec playwright test e2e/console.spec.ts --reporter=list
     exit $LASTEXITCODE
 }
 finally {

@@ -14,6 +14,7 @@ from app.core.database import build_engine, build_session_factory
 from app.core.errors import register_exception_handlers
 from app.core.logging import configure_logging
 from app.core.middleware import RequestContextMiddleware
+from app.core.security import build_jwt_validator
 from app.services.agents import AgentCatalogService
 from app.services.health import HealthService
 
@@ -28,6 +29,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     engine = build_engine(settings)
     session_factory = build_session_factory(engine)
     agents_service = AgentCatalogService.from_path(AGENT_SEED_PATH)
+    jwt_validator = build_jwt_validator(settings)
     health_service = HealthService(
         engine=engine,
         redis_url=settings.redis_url,
@@ -40,6 +42,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.engine = engine
     app.state.session_factory = session_factory
     app.state.agents_service = agents_service
+    app.state.jwt_validator = jwt_validator
     app.state.health_service = health_service
 
     logger.info(
@@ -78,7 +81,7 @@ app.add_middleware(
     allow_origins=settings.cors_origins,
     allow_credentials=False,
     allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
-    allow_headers=["Accept", "Content-Type", "X-Request-ID", "X-Tenant-ID"],
+    allow_headers=["Accept", "Content-Type", "Authorization", "X-Request-ID", "X-Tenant-ID"],
     expose_headers=["X-Request-ID"],
 )
 

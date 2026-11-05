@@ -7,6 +7,8 @@ const channelUse =
   requestedChannel === "chrome" || requestedChannel === "msedge"
     ? { channel: requestedChannel }
     : {};
+const authToken = process.env.PLAYWRIGHT_AUTH_TOKEN?.trim();
+const authUse = authToken ? { extraHTTPHeaders: { Authorization: `Bearer ${authToken}` } } : {};
 
 export default defineConfig({
   testDir: "./e2e",
@@ -24,6 +26,7 @@ export default defineConfig({
     screenshot: "only-on-failure",
     video: "off",
     viewport: { width: 1440, height: 1000 },
+    ...authUse,
   },
   projects: [
     {

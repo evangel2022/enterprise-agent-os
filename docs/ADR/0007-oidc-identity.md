@@ -1,6 +1,7 @@
 # ADR-0007: OIDC Identity with Keycloak
 
-- **Status:** Accepted — Keycloak infrastructure implemented in Stage 2; application OIDC pending
+- **Status:** Accepted — Keycloak infrastructure and backend OIDC/JWT authentication implemented in
+  Stage 3; Console login and tenant/RBAC integration pending
 - **Date:** 2026-11-05
 - **Phase:** 1-B
 - **Related:** [Phase 1-B audit](../PHASE-1B-AUDIT.md), OpenSpec change
@@ -171,3 +172,19 @@ JWKS handling:
 - **JIT provisioning by verified email:** rejected because email is not a stable or proven identity
   link and would create an account-enumeration/ownership risk.
 - **Trust decoded claims or client-supplied `user_id`:** rejected; both are unauthenticated identity.
+
+## Stage 3 implementation notes
+
+- Backend configuration uses `OIDC_ISSUER_URL`, `OIDC_AUDIENCE`, `OIDC_JWKS_URL`,
+  `OIDC_CONTAINER_JWKS_URL`, `OIDC_ALLOWED_ALGORITHMS`, cache/cooldown, skew, and timeout settings.
+- `app.core.jwt_validator` implements strict signature/claim/JWKS validation with explicit asymmetric
+  algorithms and no token-controlled key URLs.
+- `app.repositories.identity_repository` performs a four-column projection and exact
+  `(oidc_issuer, oidc_subject)` lookup; no email input, no JIT, no user directory.
+- `/api/v1/me` and the existing business routes are behind a default-protected router; health remains
+  public.
+- Real Keycloak tests use the test realm/direct client plus an explicit out-of-band local user
+  provisioning script. A real Admin API key rotation was exercised against the local JWKS cache.
+- The Console login/callback UI is **not** implemented in Stage 3. Playwright uses a test-only bearer
+  token injected by the test harness; it must not be described as a product login implementation.
+- Tenant membership/RBAC, RLS integration, and Agent persistence remain later phases.

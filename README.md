@@ -16,21 +16,21 @@ Screenshots captured from the running application: [Agents](docs/screenshots/age
 
 ## Current status
 
-| Area                            | Status                  | Notes                                                              |
-| ------------------------------- | ----------------------- | ------------------------------------------------------------------ |
-| Console shell and design system | Implemented             | Responsive macOS-inspired light interface, Radix/shadcn primitives |
-| Overview                        | Implemented             | Live readiness, seed-inventory statistics, Recharts distribution   |
-| Agents                          | Implemented (read-only) | Search, filters, URL state, empty/error/loading states             |
-| Agent Detail                    | Implemented (read-only) | API-backed record, declared tools, copy ID, tabs                   |
-| Settings                        | Partially implemented   | Local UI preferences and live API connection facts                 |
-| Tools & MCP                     | Not implemented         | Explicit placeholder; no fabricated catalog                        |
-| Policies                        | Not implemented         | OPA runs as infrastructure only                                    |
-| Runs & Traces                   | Not implemented         | No runtime or trace store exists                                   |
-| Approvals                       | Not implemented         | No approval engine exists                                          |
-| Audit                           | Not implemented         | No audit evidence chain exists                                     |
-| Authentication                  | Not implemented         | No default admin, no fake login, no development backdoor           |
-| PostgreSQL tenancy schema       | Implemented             | `tenants`, `users`, `tenant_memberships`; RLS policy reserved      |
-| Docker local stack              | Implemented             | PostgreSQL 16, Redis 7.4, OPA 1.22.0                               |
+| Area                            | Status                  | Notes                                                                              |
+| ------------------------------- | ----------------------- | ---------------------------------------------------------------------------------- |
+| Console shell and design system | Implemented             | Responsive macOS-inspired light interface, Radix/shadcn primitives                 |
+| Overview                        | Implemented             | Live readiness, seed-inventory statistics, Recharts distribution                   |
+| Agents                          | Implemented (read-only) | Search, filters, URL state, empty/error/loading states                             |
+| Agent Detail                    | Implemented (read-only) | API-backed record, declared tools, copy ID, tabs                                   |
+| Settings                        | Partially implemented   | Local UI preferences and live API connection facts                                 |
+| Tools & MCP                     | Not implemented         | Explicit placeholder; no fabricated catalog                                        |
+| Policies                        | Not implemented         | OPA runs as infrastructure only                                                    |
+| Runs & Traces                   | Not implemented         | No runtime or trace store exists                                                   |
+| Approvals                       | Not implemented         | No approval engine exists                                                          |
+| Audit                           | Not implemented         | No audit evidence chain exists                                                     |
+| Authentication                  | Implemented (backend)   | OIDC bearer validation, IdentityRepository, protected `/me`; Console login pending |
+| PostgreSQL tenancy schema       | Implemented             | `tenants`, `users`, `tenant_memberships`; RLS policy reserved                      |
+| Docker local stack              | Implemented             | PostgreSQL 16, Redis 7.4, OPA 1.22.0                                               |
 
 The Console labels the six agent records as a **read-only Phase 1-A seed inventory**. They are
 version-controlled reference data served by the actual FastAPI API; they are not generated in the
@@ -49,9 +49,11 @@ Browser
 ```
 
 The API exposes a uniform envelope with a request correlation ID, real dependency probes, and
-structured handled errors. PostgreSQL RLS policy is defined for membership rows, but Phase 1-A has
-no authenticated principal and therefore exposes no tenant-scoped business routes. See
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and the ADRs for the security reasoning.
+structured handled errors. Phase 1-B Stage 3 adds strict OIDC bearer validation and local
+`(issuer, subject)` identity mapping. Non-health API routes are protected; health and readiness remain
+public. The Console still uses the Phase 1-A shell and has no browser login yet; Stage 3 backend tests
+use a test-only bearer token. See [docs/architecture/IDENTITY-AUTHENTICATION.md](docs/architecture/IDENTITY-AUTHENTICATION.md)
+and the ADRs.
 
 ## Quick start (Windows PowerShell)
 
@@ -106,7 +108,9 @@ docker compose --profile app up -d --build
 
 Open **http://127.0.0.1:5173**. Nginx serves the built Console and proxies `/api/` to the API
 container. The API container starts Uvicorn only; migrations are an explicit bootstrap-role step.
-Stage 1/2 runtime configuration uses the least-privilege app role for API traffic.
+Stage 1/2 runtime configuration uses the least-privilege app role for API traffic. The API container
+also uses the configured OIDC issuer/audience/JWKS settings; browser-visible issuer values stay
+`localhost`, while `OIDC_CONTAINER_JWKS_URL` can use Compose DNS (`keycloak:8080`).
 
 The API image accepts `PYPI_INDEX_URL` (default `https://pypi.org/simple`) as a build argument. The
 Dockerfile exports pinned hashes from `backend/uv.lock` and installs with `--require-hashes`; a
@@ -120,18 +124,28 @@ pwsh -NoProfile -File scripts/provision-keycloak-test.ps1
 ```
 
 The test realm is mounted only by `docker-compose.test.yml`; the base topology imports no realm. The
-test realm/client are not application authentication and do not authorize any API route.
+test realm/client are test-only; the direct-grant client is never a Console or production login path.
+Stage 3 backend integration can be checked with:
+
+```powershell
+pwsh -NoProfile -File scripts/verify-oidc-api.ps1 -EnvFile .env
+```
 
 ## API
 
 Base path: `/api/v1`
 
-| Method | Path                 | Purpose                                                       |
-| ------ | -------------------- | ------------------------------------------------------------- |
-| `GET`  | `/health`            | Process liveness only; never claims dependency health         |
-| `GET`  | `/health/ready`      | Real PostgreSQL, Redis, and OPA probes; `503` when degraded   |
-| `GET`  | `/agents`            | Read-only seed inventory; optional `status`, `risk`, `search` |
-| `GET`  | `/agents/{agent_id}` | One read-only seed record                                     |
+| Method | Path                 | Purpose                                                     |
+| ------ | -------------------- | ----------------------------------------------------------- |
+| `GET`  | `/health`            | Process liveness only; never claims dependency health       |
+| `GET`  | `/health/ready`      | Real PostgreSQL, Redis, and OPA probes; `503` when degraded |
+| `GET`  | `/me`                | Authenticated minimal local principal; no email/OIDC claims |
+| `GET`  | `/agents`            | Protected read-only seed inventory                          |
+| `GET`  | `/agents/{agent_id}` | Protected read-only seed record                             |
+
+All routes except `/health` and `/health/ready` require a valid OIDC bearer token. Missing/invalid
+tokens return `401` with an OAuth2 bearer challenge; a valid token without an active local user
+returns `403`.
 
 Every response is either:
 
@@ -154,7 +168,11 @@ or:
 # Frontend lint + TypeScript + Vitest + production build, plus backend Ruff + pytest
 pwsh -NoProfile -File scripts/verify.ps1
 
-# Real-stack Playwright E2E and documentation screenshots
+# Stage 3 real Keycloak/API authentication check (requires Keycloak + API running)
+pwsh -NoProfile -File scripts/verify-oidc-api.ps1 -EnvFile .env
+
+# Authenticated browser behavior tests; set PLAYWRIGHT_AUTH_TOKEN in the test process.
+# The Console browser login flow is not implemented in Stage 3.
 pwsh -NoProfile -File scripts/e2e.ps1
 ```
 
@@ -163,14 +181,16 @@ No pass record in this repository is invented.
 
 ## Security boundaries
 
-- No authentication, OIDC/Keycloak, default administrator, seeded login, or fake user context.
-- The Console exposes read-only seed data and health metadata only.
+- Backend OIDC authentication is implemented; no default administrator, seeded login, JIT provisioning,
+  email-based linking, or development auth bypass exists.
+- The Console still exposes read-only seed data and has no browser login yet; it must not be described
+  as authenticated until the frontend OIDC flow lands.
 - `.env` is gitignored. Only `.env.example` placeholders are committed.
 - CORS is restricted to local Console origins; the API and Console containers are bound to
   `127.0.0.1` in Compose.
-- API error responses do not include validation input, database errors, or stack traces.
-- PostgreSQL RLS policy is reserved for `tenant_memberships`; effective enforcement requires a
-  dedicated non-superuser runtime role and trusted identity claims in Phase 1-B.
+- API error responses do not include validation input, database errors, token material, or stack traces.
+- `eaos_app` remains least-privileged; users access is limited to the four approved identity columns.
+- PostgreSQL RLS remains deferred to the tenant/RLS stage; the application role is not a superuser.
 
 ## Technology baseline
 

@@ -16,8 +16,8 @@ def test_unknown_route_uses_error_envelope(client: TestClient) -> None:
     assert payload["meta"]["request_id"] == response.headers["X-Request-ID"]
 
 
-def test_invalid_agent_filter_returns_validation_envelope(client: TestClient) -> None:
-    response = client.get("/api/v1/agents?status=not-a-state")
+def test_invalid_agent_filter_returns_validation_envelope(authenticated_client: TestClient) -> None:
+    response = authenticated_client.get("/api/v1/agents?status=not-a-state")
 
     assert response.status_code == 422
     payload = response.json()

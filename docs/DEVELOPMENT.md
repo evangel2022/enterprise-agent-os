@@ -50,8 +50,14 @@ pwsh -NoProfile -File scripts/provision-keycloak-test.ps1
 
 The base Compose topology imports no realm. The test realm (`enterprise-agent-os-test`) is mounted only
 by `docker-compose.test.yml`; its Direct Access Grant client is test-only and the test SPA client keeps
-Direct Access Grant disabled. Keycloak is at http://localhost:8180. This is infrastructure only; the
-API does not yet authenticate OIDC tokens.
+Direct Access Grant disabled. Keycloak is at http://localhost:8180. Stage 3 uses this real test realm
+for JWT/JWKS and `/api/v1/me` integration tests. Direct Grant is never a browser or production login
+path.
+
+```powershell
+# Requires the test Keycloak and API stack to be running.
+pwsh -NoProfile -File scripts/verify-oidc-api.ps1 -EnvFile .env
+```
 
 ### Database role and column grants
 
@@ -81,7 +87,10 @@ docker compose --profile app logs -f api console
 
 The API container starts Uvicorn only; migrations are an explicit bootstrap-role step. The Console
 container serves the production bundle via Nginx and proxies `/api` to the API. Keycloak is opt-in via
-the `keycloak` profile and the test overlay; it is not required for the base Phase 1-A stack.
+the `keycloak` profile and the test overlay; it is not required for the base Phase 1-A stack. The API
+now protects non-health routes with OIDC bearer authentication; the Console browser login flow is not
+part of Stage 3 and must not be treated as implemented. Playwright behavior tests require a test-only
+`PLAYWRIGHT_AUTH_TOKEN` in the test process; it must never be persisted or committed.
 
 ## Environment variables
 
@@ -102,6 +111,12 @@ the `keycloak` profile and the test overlay; it is not required for the base Pha
 | `KEYCLOAK_ADMIN_USER`, `KEYCLOAK_ADMIN_PASSWORD`                      | `admin`, required          | Local Keycloak bootstrap admin                    |
 | `KEYCLOAK_TEST_REALM`, `KEYCLOAK_TEST_DIRECT_CLIENT`                  | test values                | Test-only realm/client identity                   |
 | `KEYCLOAK_TEST_USER`, `KEYCLOAK_TEST_USER_PASSWORD`                   | test values, required      | Isolated test user credential                     |
+| `OIDC_ISSUER_URL`, `OIDC_AUDIENCE`                                    | test issuer/API audience   | Exact issuer and required API audience            |
+| `OIDC_JWKS_URL`                                                       | issuer JWKS endpoint       | Host-run API trusted JWKS endpoint                |
+| `OIDC_CONTAINER_JWKS_URL`                                             | Compose `keycloak:8080`    | JWKS endpoint for containerized API               |
+| `OIDC_ALLOWED_ALGORITHMS`                                             | `RS256`                    | Explicit asymmetric allowlist                     |
+| `OIDC_JWKS_CACHE_TTL_SECONDS`, `OIDC_JWKS_REFRESH_COOLDOWN_SECONDS`   | `300`, `5`                 | JWKS cache/unknown-kid refresh controls           |
+| `OIDC_CLOCK_SKEW_SECONDS`, `OIDC_HTTP_TIMEOUT_SECONDS`                | `30`, `5.0`                | Claim skew and JWKS network timeout               |
 | `REDIS_URL`                                                           | `redis://127.0.0.1:6379/0` | Readiness target                                  |
 | `OPA_URL`                                                             | `http://127.0.0.1:8181`    | OPA base URL                                      |
 | `READINESS_TIMEOUT_SECONDS`                                           | `2.0`                      | Per-probe timeout, max 30                         |

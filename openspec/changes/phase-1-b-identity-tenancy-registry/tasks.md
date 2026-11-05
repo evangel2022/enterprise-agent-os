@@ -1,9 +1,11 @@
 # Tasks — Phase 1-B Identity, Tenant Isolation & Persistent Agent Registry
 
 > Stage 1 and Stage 2 Closure work are recorded in the Stage reports. Stage 2 database, Keycloak,
-> API-runtime, clean-volume, and OIDC-constraint gates are verified. Local user/identity mapping
-> (2.6b) remains Stage 3 work. Every checked task cites observable evidence; planning artifacts are
-> never presented as implemented code.
+> API-runtime, clean-volume, and OIDC-constraint gates are verified. Stage 3 backend OIDC/JWT
+> authentication, IdentityRepository, protected routes, and `/me` are implemented and tested; Console
+> login, tenant/RLS, and Agent persistence remain future work. Local user provisioning (2.6b) is still
+> outside the normal login path; Stage 3 uses an explicit test-only provisioning script. Every checked
+> task cites observable evidence; planning artifacts are never presented as implemented code.
 
 ## 1. Approval, Baseline, and Dependency Lock
 
@@ -81,29 +83,45 @@
 
 ## 3. Backend OIDC Authentication
 
-- [ ] 3.1 Add OIDC settings for issuer, audience, JWKS URI, allowed algorithms, clock skew, cache TTL,
+- [x] 3.1 Add OIDC settings for issuer, audience, JWKS URI, allowed algorithms, clock skew, cache TTL,
       refresh cooldown, and HTTP timeouts, with production-safe validation; verify missing/insecure
-      required configuration fails closed in tests.
-- [ ] 3.2 Implement a strict JWT validator with signature/algorithm/issuer/audience/time/JWKS behavior;
+      required configuration fails closed in tests. Evidence: `backend/app/core/config.py`,
+      `backend/tests/test_config.py`, and `evidence/stage-3/openspec.log`.
+- [x] 3.2 Implement a strict JWT validator with signature/algorithm/issuer/audience/time/JWKS behavior;
       verify tests cover valid, invalid signature, expired, wrong issuer, wrong audience, future `nbf`,
-      unavailable JWKS, and decode-only rejection.
-- [ ] 3.3 Add OIDC identity fields and constraints to users plus a dedicated IdentityRepository lookup by
+      unavailable JWKS, and decode-only rejection. Evidence: `backend/app/core/jwt_validator.py` and
+      `backend/tests/test_jwt.py` (valid, cache, rotation, signature, time, algorithm, key URL, JWKS
+      outage cases).
+- [x] 3.3 Use the Stage 2 OIDC identity columns/constraints plus a dedicated IdentityRepository lookup by
       `(issuer, subject)`; verify no JIT user creation, no email-based linking or lookup, no user-list/
-      search API, unknown/inactive users are denied, and existing non-OIDC users are not silently linked.
-- [ ] 3.4 Move business routes behind a default-protected API router; add bearer extraction, local
+      search API, unknown/inactive users are denied, and no full ORM user projection. Evidence:
+      `backend/app/repositories/identity_repository.py`, `backend/tests/test_identity_repository.py`,
+      migration `0002_oidc_identity_columns`/`0003_oidc_pair_constraint`, and real `/me` logs.
+- [x] 3.4 Move business routes behind a default-protected API router; add bearer extraction, local
       principal resolution, `401` challenge headers, safe auth error mapping, and CORS `Authorization`
-      support; verify health stays public and all other routes reject anonymous access.
-- [ ] 3.5 Add `GET /api/v1/me` returning only the verified local principal's minimal profile and active
-      memberships; verify no email, OIDC issuer/subject, or raw claims are returned, and document its
-      contract.
-- [ ] 3.6 Build a real Keycloak integration suite for token validation and unknown-user behavior; verify
+      support; verify health stays public and all other routes reject anonymous access. Evidence:
+      `backend/app/api/router.py`, `backend/app/core/security.py`, `backend/app/main.py`, `test_me.py`,
+      and `evidence/stage-3/verify-oidc-api.log`.
+- [x] 3.5 Add `GET /api/v1/me` returning only the verified local principal's minimal `id`/`is_active`
+      profile; verify no email, OIDC issuer/subject, raw claims, or tokens are returned, and document its
+      contract. Membership lists are not added because Stage 3 does not grant tenant/membership access.
+      Evidence: `backend/app/api/routes/me.py`, `backend/app/schemas/me.py`, `test_me.py`, and
+      `docs/architecture/IDENTITY-AUTHENTICATION.md`.
+- [x] 3.6 Build a real Keycloak integration suite for token validation and unknown-user behavior; verify
       tokens are obtained only from the dedicated test realm/client via isolated environment credentials,
       never locally mocked, Direct Access Grant is absent from the dev/production SPA client, and all
-      listed OIDC scenarios execute.
-- [ ] 3.7 Implement JWKS rotation/cache-refresh behavior and a real Keycloak key-rotation test using the
+      listed OIDC scenarios execute. Evidence: `scripts/verify-oidc-api.ps1`,
+      `evidence/stage-3/verify-oidc-api.log`, `clean-verify-oidc-api.log`, and
+      `keycloak-provision.log`.
+- [x] 3.7 Implement JWKS rotation/cache-refresh behavior and a real Keycloak key-rotation test using the
       Admin API; verify new keys are accepted without restart and stale/unknown keys fail safely.
-- [ ] 3.8 Update API auth documentation and `docs/ADR/0007-oidc-identity.md` with implementation facts;
+      Evidence: `JwksCache` in `jwt_validator.py`, `test_jwt.py` cache/rotation cases, and
+      `evidence/stage-3/key-rotation.log` (Admin API-added key, new token kid, `/me` 200, component
+      cleanup 204).
+- [x] 3.8 Update API auth documentation and `docs/ADR/0007-oidc-identity.md` with implementation facts;
       verify the documented issuer/audience/redirect settings match the checked-in realm and `.env.example`.
+      Evidence: `docs/architecture/IDENTITY-AUTHENTICATION.md`, `docs/ADR/0007-oidc-identity.md`,
+      `.env.example`, and `docker-compose.yml`.
 
 ## 4. Tenant Isolation and RLS
 

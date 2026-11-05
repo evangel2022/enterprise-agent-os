@@ -1,6 +1,6 @@
-# Backend — Enterprise Agent OS Phase 1-A
+# Backend — Enterprise Agent OS Phase 1-B Stage 3
 
-FastAPI 0.116, Python 3.12, Pydantic 2, async SQLAlchemy 2.0, Alembic, PostgreSQL 16, pytest.
+FastAPI 0.116, Python 3.12, Pydantic 2, async SQLAlchemy 2.0, Alembic, PostgreSQL 16, PyJWT, pytest.
 
 ## Run
 
@@ -24,24 +24,25 @@ uv run --directory backend pytest
 
 - `GET /api/v1/health` — liveness only.
 - `GET /api/v1/health/ready` — real PostgreSQL, Redis, OPA dependency checks.
-- `GET /api/v1/agents` — read-only Phase 1-A seed inventory.
-- `GET /api/v1/agents/{id}` — one seed record.
+- `GET /api/v1/me` — authenticated minimal local principal.
+- `GET /api/v1/agents` — protected read-only Phase 1-A seed inventory.
+- `GET /api/v1/agents/{id}` — protected one seed record.
 
-All responses follow the envelope in `app/schemas/common.py`. No authenticated or tenant-scoped
-business route exists in Phase 1-A.
+All responses follow the envelope in `app/schemas/common.py`. All routes except health require a valid
+OIDC bearer token. Current-user responses contain no email, OIDC issuer/subject, or raw claims.
 
 ## Structure
 
 ```text
-app/api/            FastAPI routes and DI dependencies
-app/core/           settings, database, errors, middleware, logging, tenant context reserve
+app/api/            FastAPI routes, public/protected routers and DI dependencies
+app/core/           settings, database, errors, middleware, JWT validation, security dependencies
 app/domain/         SQLAlchemy tenancy models
-app/repositories/   repository protocols and SQLAlchemy implementations
+app/repositories/   repository protocols, SQLAlchemy implementations, identity projection
 app/services/       health probes, seed catalog, tenancy rules
-app/schemas/        API and seed Pydantic schemas
+app/schemas/        API, identity and seed Pydantic schemas
 app/data/           version-controlled read-only agent seed manifest
 migrations/         Alembic config, 0001 tenancy, 0002 identity columns, 0003 pair constraint
-tests/              pytest suite
+tests/              pytest suite, JWT/JWKS and identity security tests
 ```
 
 The agent inventory is intentionally not stored in PostgreSQL in Phase 1-A. See

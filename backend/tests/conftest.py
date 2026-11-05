@@ -13,6 +13,7 @@ os.environ.setdefault("READINESS_TIMEOUT_SECONDS", "0.25")
 
 from collections.abc import AsyncIterator, Iterator
 from datetime import UTC, datetime
+from uuid import UUID
 
 import pytest
 import pytest_asyncio
@@ -20,6 +21,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
 
+from app.core.security import AuthenticatedPrincipal, require_authenticated_principal
 from app.domain.models import Base
 from app.main import app
 from app.schemas.health import DependencyCheck, LivenessData, ReadinessData
@@ -31,6 +33,20 @@ TEST_PASSWORD = os.environ["POSTGRES_PASSWORD"]
 def client() -> Iterator[TestClient]:
     with TestClient(app) as test_client:
         yield test_client
+
+
+@pytest.fixture
+def authenticated_client() -> Iterator[TestClient]:
+    principal = AuthenticatedPrincipal(
+        user_id=UUID("11111111-1111-1111-1111-111111111111"),
+        is_active=True,
+    )
+    app.dependency_overrides[require_authenticated_principal] = lambda: principal
+    try:
+        with TestClient(app) as test_client:
+            yield test_client
+    finally:
+        app.dependency_overrides.pop(require_authenticated_principal, None)
 
 
 @pytest_asyncio.fixture

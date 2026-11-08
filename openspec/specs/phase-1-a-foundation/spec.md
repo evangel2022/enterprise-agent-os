@@ -14,7 +14,7 @@ topology.
 
 ### R1 — Monorepo foundation
 
-The repository SHALL provide a pnpm workspace for the Console and shared packages, and a Python 3.12
+The repository SHALL provide a pnpm workspace for the Console and shared packages, and a Python 3.13
 backend with locked dependencies. It SHALL include docs, OpenSpec artifacts, scripts, CI, and Docker
 Compose configuration.
 

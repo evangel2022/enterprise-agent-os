@@ -125,58 +125,132 @@
 
 ## 4. Tenant Isolation and RLS
 
-- [ ] 4.1 Migrate membership roles from `member` to `developer`, update constraints/models/tests, and
-      grant no implicit privileges; verify existing `member` rows (if any) are converted exactly once and
-      Owner/Admin/Developer/Viewer behavior matches the approved matrix.
-- [ ] 4.2 Add/replace RLS and grants for `tenant_memberships` and `tenants` using the revised
-      non-recursive policies; verify policies are enabled/forced and app-role grants are least-privilege.
-      Agent and lifecycle-event policies are added in task 5.2 after those tables exist.
-- [ ] 4.3 Implement the authenticated tenant dependency/unit of work with `set_config(..., true)`,
-      membership verification before tenant context, and transaction rollback/commit cleanup; verify
-      session-level `SET` is absent from the protected path.
-- [ ] 4.4 Add real PostgreSQL integration tests using the actual `eaos_app` role for membership/tenant
-      isolation, missing user GUC, wrong tenant GUC, `/me` isolation, role permission denial, tenant
-      suspension behavior, and absence of API user-directory/identity leakage. Agent-specific negative
-      tests are completed in task 5.6.
-- [ ] 4.5 Add real PostgreSQL connection-pool/transaction tests: pool size 1 across A → none → B, exception
-      rollback followed by a B query, concurrent A/B requests on a shared pool, and no residual GUC after
-      request completion; verify evidence is retained.
-- [ ] 4.6 Update the tenant/RLS migration documentation and security runbook; verify README/DEVELOPMENT
-      distinguish bootstrap and app credentials, document the GUC/RLS trust boundary, and no longer claim
-      RLS is merely reserved or protects against arbitrary application compromise.
+- [x] 4.1 Add the approved membership lifecycle (`active/suspended/revoked`, `revoked_at`,
+      `revoked_by`), migrate legacy `member` rows to `operator`, add the five-role CHECK
+      (`owner/admin/operator/auditor/viewer`), replace the full unique constraint with a partial
+      `(tenant_id,user_id) WHERE status <> 'revoked'` index, and change the three membership FKs to
+      `ON DELETE RESTRICT` so history is preserved. Evidence: `20261105_0004_membership_lifecycle_rbac.py`,
+      `backend/app/domain/models.py`, and the disposable-database migration test in
+      `evidence/stage-4/stage4-rls-console.log`.
+- [x] 4.2 Replace the old `tenant_memberships_tenant_isolation` `FOR ALL` policy with a user-scoped
+      SELECT policy and restrictive write-deny policies; enable/force tenant RLS with a
+      membership-bound Tenant SELECT policy; revoke unexpected table/column access and grant only the
+      approved column projections, preserving the four users columns. Evidence:
+      `20261105_0005_tenant_rls_grants.py`, `evidence/stage-4/stage4-rls-console.log`,
+      `evidence/stage-4/dev-migration-0004-0005.log`, and `evidence/stage-4/dev-app-acl.log`.
+- [x] 4.3 Implement the Membership Resolver and authenticated Tenant Context dependency: parse
+      `X-Tenant-ID`, use user-scoped Membership RLS, verify active membership/role and active Tenant,
+      construct server-owned `TenantContext`, and set transaction-local `eaos.tenant_id` only after
+      verification. Evidence: `backend/app/services/membership_resolver.py`,
+      `backend/app/api/deps.py`, `backend/app/core/tenancy.py`, `backend/tests/test_membership_resolver.py`,
+      and `evidence/stage-4/stage4-context-console.log`.
+- [x] 4.4 Implement a request-scoped transaction/UoW with parameterized `set_config(..., true)`, shared
+      session for auth/membership/tenant/business operations, commit/rollback on all exception paths,
+      no tenant switching, and pool-safe GUC cleanup; verify with real `eaos_app` PostgreSQL tests.
+      Evidence: `backend/app/core/uow.py`, `scripts/verify-stage4-context.py`,
+      `scripts/verify-stage4-context.ps1`, `evidence/stage-4/stage4-context-console.log`, and
+      `backend/tests/test_me.py`/`test_membership_resolver.py`.
+- [x] 4.5 Implement the centralized RBAC runtime: immutable ten-permission registry, exact
+      owner/admin/operator/auditor/viewer matrix, server-only `TenantContext` authorization service,
+      reusable `require_permission` FastAPI dependency, default deny for unknown/empty permissions and
+      roles, and real PostgreSQL/FastAPI role/isolation tests. Evidence:
+      `backend/app/core/rbac.py`, `backend/app/api/deps.py`, `backend/tests/test_rbac.py`,
+      `scripts/verify-stage4-context.py`, and `evidence/stage-4/stage4-context-console.log`.
+- [x] 4.6 Implement the cross-tenant API security suite: disposable PostgreSQL with actual `eaos_app`,
+      production UoW/auth/TenantContext/RBAC dependencies, controlled test tokens, synthetic
+      tenant-owned records with test-only RLS, selector/body/path tampering, membership isolation,
+      object read/update/delete denial, RBAC+tenant combination, concurrency/pool isolation, and
+      information-disclosure checks. Evidence:
+      `scripts/verify-stage4-cross-tenant.py`, `scripts/verify-stage4-cross-tenant.ps1`,
+      `evidence/stage-4/stage4-cross-tenant-console.log`, and
+      `docs/reports/PHASE-1B-STAGE-4-TASK-4.6-CROSS-TENANT-SECURITY-IMPLEMENTATION-REPORT.md`.
 
 ## 5. Persistent Agent Registry Backend
 
-- [ ] 5.1 Add the `agents` table with UUID ID, tenant ownership, tenant-unique permanent slug, status,
+- [x] 5.1 Add the `agents` table with UUID ID, tenant ownership, tenant-unique permanent slug, status,
       risk, type, configuration, revision, creator/updater, archive metadata, and timestamps; add the
-      append-only `agent_lifecycle_events` table and indexes/constraints; verify migration
-      upgrade/downgrade on real PostgreSQL.
-- [ ] 5.2 Add Agents and `agent_lifecycle_events` RLS policies and grants after the tables exist,
+      append-only `agent_events` table and indexes/constraints; verify migration upgrade/downgrade on
+      real PostgreSQL. Evidence: `20261105_0006_agent_registry.py`,
+      `backend/app/domain/models.py`, `scripts/verify-stage5-1-schema.ps1`,
+      `scripts/verify-stage5-1-schema.py`, `evidence/stage-5/stage5-1-schema-console.log`, and
+      `docs/reports/PHASE-1B-STAGE-5-1-IMPLEMENTATION-REPORT.md`.
+- [x] 5.2 Add Agents and `agent_events` RLS policies and grants after the tables exist,
       requiring both tenant context and current-user membership; verify policies are enabled/forced,
       app-role grants are least-privilege (no DELETE on agents; append-only events), and `users` remains
-      non-exposed by API.
-- [ ] 5.3 Implement validated Agent schemas/configuration, repository, role/lifecycle policy, archive/
+      non-exposed by API. Evidence: `20261105_0007_agent_rls_grants.py`,
+      `backend/app/core/database_security.py`, `scripts/verify-stage5-2-rls.ps1`,
+      `scripts/verify-stage5-2-rls.py`, `evidence/stage-5/stage5-2-rls-console.log`, and
+      `docs/reports/PHASE-1B-STAGE-5-2-IMPLEMENTATION-REPORT.md`.
+- [x] 5.3 Implement validated Agent schemas/configuration, repository, role/lifecycle policy, archive/
       restore rules, lifecycle journal writes, and services; verify rejection of invalid config, foreign
       tenant/creator fields, illegal transitions, duplicate/reused slugs, missing reasons, and unauthorized
-      role operations.
-- [ ] 5.4 Add Agent list/create/detail/update/status/archive/restore/summary API routes with server-side
-      pagination, bounded filters/search, sort allowlists, and standard envelopes; verify no physical
-      purge route exists, archive uses reason-bearing DELETE, restore uses reason-bearing POST, handlers
-      contain no data access logic, and all error status mappings are correct.
-- [ ] 5.5 Remove `agents.json`, `AgentCatalogService`, seed-only dependencies, seed response fields, and
+      role operations. Evidence: `backend/app/repositories/agent_repository.py`,
+      `backend/app/repositories/agent_event_repository.py`, `backend/app/services/agent_service.py`,
+      `backend/app/domain/agent_config.py`, `backend/app/domain/agent_lifecycle.py`,
+      `backend/app/domain/exceptions.py`, `backend/tests/test_agent_*.py`,
+      `scripts/verify-stage5-3.ps1`, `scripts/verify-stage5-3.py`,
+      `evidence/stage-5/stage5-3-service-console.log`, and
+      `docs/reports/PHASE-1B-STAGE-5-3-IMPLEMENTATION-REPORT.md`.
+      RBAC prerequisite completed separately: `agent:activate` is Owner/Admin-only.
+- [x] 5.4 Add Agent list/create/detail/update/lifecycle/event-history API routes with verified
+      TenantContext, RBAC, Request UoW, bounded keyset pagination, strong ETag/If-Match, standard
+      envelopes, and the persisted registry replacing the static seed API; verify no physical purge
+      route exists, archive/restore require reasons, handlers contain no business SQL, and error status
+      mappings are correct. Evidence: `backend/app/api/routes/agents.py`,
+      `backend/app/schemas/agents.py`, `backend/app/api/etag.py`, `backend/app/api/pagination.py`,
+      `scripts/verify-stage5-4-api.ps1`, `scripts/verify-stage5-4-api.py`,
+      `evidence/stage-5/stage5-4-api-console.log`, and
+      `docs/reports/PHASE-1B-STAGE-5-4-IMPLEMENTATION-REPORT.md`.
+- [x] 5.5 Remove `agents.json`, `AgentCatalogService`, seed-only dependencies, seed response fields, and
       seed-only tests; verify no runtime seed path remains and test coverage is replaced by persistent
       registry tests.
-- [ ] 5.6 Add real PostgreSQL registry integration tests for CRUD, pagination boundaries, filters,
+      Evidence: completed as part of Stage 5.4; the backend seed files/service/route/dependencies/fields/
+      tests are absent, and the persisted Agent API tests replace the seed tests. Verification:
+      `scripts/verify-stage5-4-api.ps1`, `scripts/verify-stage5-4-api.py`,
+      `evidence/stage-5/stage5-5a-api-closure.log`, and
+      `docs/reports/PHASE-1B-STAGE-5-5-CLOSURE-REPORT.md`. This backend task does not include the
+      Console seed UI, whose cleanup remains Stage 7.1.
+- [x] 5.6 Add real PostgreSQL registry integration tests for CRUD, pagination boundaries, filters,
       tenant-unique permanent slugs, lifecycle transitions, archive/restore reason validation, lifecycle
       journal actor/time/reason/request-ID fields, no physical purge, role matrix, tenant isolation,
       missing/wrong/mismatched GUCs, and unauthenticated access; verify with actual Keycloak tokens and
       app-role connections.
-- [ ] 5.7 Update the Agent API documentation and `docs/ADR/0009-persistent-agent-registry.md` with final
+      Evidence: 174/174 real Keycloak-signed API checks passed using real Uvicorn, PostgreSQL 16
+      `eaos_app`, two isolated tenants and five local roles; JWKS rotation and expired-token checks are
+      included. Harness: `scripts/verify-stage5-6.ps1`, `scripts/verify-stage5-6.py`; log:
+      `evidence/stage-5/stage5-6-final2.log`; report:
+      `docs/reports/PHASE-1B-STAGE-5-6-IMPLEMENTATION-REPORT.md`. Stage 4 (49/48/17), Stage 5.2 (53),
+      Stage 5.3 (97) and Stage 5.4 (141) regressions passed. Browser Authorization Code + PKCE remains
+      Stage 6, not part of this backend API verification.
+- [x] 5.7 Update the Agent API documentation and `docs/ADR/0009-persistent-agent-registry.md` with final
       routes, fields, role matrix, lifecycle, archive/restore, lifecycle-journal, slug-reservation, and
       deletion rules; verify examples execute against the running API.
+      Evidence: Stage 5.7 updated `docs/AGENT-REGISTRY-API.md`, ADR-0009 (including removal of the
+      obsolete DELETE-archive claim), ADR-0011 status, `docs/KEYCLOAK-DEVELOPMENT.md`,
+      `docs/DEVELOPMENT.md`, and `README.md`; executable examples are
+      `scripts/examples/agent-registry-api.ps1`; the disposable real-Keycloak smoke test
+      `scripts/verify-stage5-7.ps1` passed 29/29 (including all required 401/403/404/409/412/422/428
+      checks). Evidence: `evidence/stage-5/stage5-7-smoke-final.log`; report:
+      `docs/reports/PHASE-1B-STAGE-5-7-IMPLEMENTATION-REPORT.md`.
 
 ## 6. Console Identity, Protected Routes, and Tenant Context
 
+- [ ] 6.0 Close the two architecture/security gate blockers before Console work: add authenticated,
+      self-scoped `GET /api/v1/me/tenants` with active-membership/active-tenant discovery and no tenant
+      GUC/header requirement; split API runtime settings from migration-owner settings; verify host and
+      container credential isolation; add API/Zod/OpenAPI/tests/docs. Do not start AuthProvider, login,
+      or tenant-selector UI.
+      H-1 and non-privileged AppSettings/launcher isolation are implemented and tested. API settings
+      no longer read root `.env`; host launchers use an explicit allowlist. H-2 remains **BLOCKED**:
+      the current Windows session is not elevated, so the dedicated API identity and protected
+      migration-file ACL cannot be created or verified. See
+      `docs/reports/PHASE-1B-STAGE-6-0-H2-R2A-IMPLEMENTATION-REPORT.md`. Do not check 6.1–6.6.
+      Python 3.13 project compatibility migration is tracked separately in
+      `docs/reports/PHASE-1B-STAGE-6-0-H2-R2B-2B-6C-PY313-PROJECT-MIGRATION.md`; the 3.13.17 runtime is
+      not installed and the H-2 runtime gate remains open.
+      F1 PostgreSQL test harness implementation is tracked in
+      `docs/reports/PHASE-1B-STAGE-6-0-H2-R3-F1-POSTGRES-HARNESS-IMPLEMENTATION.md`; it does not run
+      PostgreSQL or prove RLS/migration feasibility.
 - [ ] 6.1 Use the already locked OIDC frontend dependencies and environment configuration; implement a
       real Authorization Code + PKCE auth provider with memory-held access tokens and no localStorage/
       Zustand token persistence; verify callback, refresh, and logout behavior in unit/integration tests.
@@ -186,7 +260,8 @@
 - [ ] 6.3 Extend the shared API client with bearer/tenant headers, POST/PATCH/DELETE, new Zod schemas,
       and centralized `401`/`403` handling; verify request tests and unauthorized cache clearing.
 - [ ] 6.4 Replace the static “No auth” badge with a real user menu, logout, tenant selector, and verified
-      `/me` data; verify no fake user/tenant/count and no email, OIDC subject, or raw claim is rendered.
+      `/me` + `/me/tenants` data; verify no fake user/tenant/count and no email, OIDC subject, or raw
+      claim is rendered.
 - [ ] 6.5 Scope query keys and caches by user/tenant and clear tenant data on switch/logout/session expiry;
       verify with Vitest and a real browser that tenant A data never appears in tenant B views.
 - [ ] 6.6 Update Nginx CSP, CORS documentation, and frontend identity/tenant docs; verify a real browser
@@ -200,8 +275,8 @@
 - [ ] 7.2 Add Agent create and edit pages using React Hook Form + Zod, with slug/name/description/type/risk/
       configuration fields and inline validation; verify successful persistence and API error handling.
 - [ ] 7.3 Add role-aware lifecycle, archive, and restore actions with confirmation and a required
-      reason; verify Viewer/Developer cannot mutate lifecycle/archive/restore, Admin/Owner behavior, no
-      misleading physical-delete action, and backend denial of unauthorized actions.
+      reason; verify Operator/Auditor/Viewer cannot mutate lifecycle/archive/restore, Admin/Owner
+      behavior, no misleading physical-delete action, and backend denial of unauthorized actions.
 - [ ] 7.4 Add browser tests for sign-in, tenant selection, Agent create/edit/status/archive/restore,
       unauthorized UI, and cross-tenant data invisibility; verify Playwright uses real Keycloak and real
       PostgreSQL, and capture actual screenshots.

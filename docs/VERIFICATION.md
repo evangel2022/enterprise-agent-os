@@ -15,7 +15,7 @@ workarounds are stated explicitly below.
 | ---------------------------- | ---------------------------------------------------------- |
 | Node.js                      | 26.13.0                                                    |
 | pnpm                         | 12.9.1                                                     |
-| Python (backend environment) | CPython 3.12.13 via uv                                     |
+| Python (backend environment) | CPython 3.13 (target; see migration report)                |
 | uv                           | 0.12.3                                                     |
 | Docker Engine                | 29.9.2                                                     |
 | Docker Compose               | v5.6.1                                                     |

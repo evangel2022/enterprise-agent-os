@@ -25,14 +25,6 @@ try {
         throw "Alembic migration failed."
     }
 
-    $envLines = Get-Content -LiteralPath (Join-Path $repoRoot ".env")
-    $appUserLine = $envLines | Where-Object { $_ -match '^APP_DB_USER=' } | Select-Object -First 1
-    $appPasswordLine = $envLines | Where-Object { $_ -match '^APP_DB_PASSWORD=' } | Select-Object -First 1
-    if ($appUserLine -and $appPasswordLine) {
-        $env:POSTGRES_USER = ($appUserLine -split "=", 2)[1].Trim()
-        $env:POSTGRES_PASSWORD = ($appPasswordLine -split "=", 2)[1].Trim()
-    }
-
     if ([string]::IsNullOrWhiteSpace($env:PLAYWRIGHT_AUTH_TOKEN)) {
         throw (
             "Stage 3 Playwright requires PLAYWRIGHT_AUTH_TOKEN from a real test-realm token. " +

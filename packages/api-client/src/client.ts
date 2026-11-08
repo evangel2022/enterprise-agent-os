@@ -2,16 +2,25 @@ import type { z } from "zod";
 
 import {
   agentDetailEnvelopeSchema,
+  agentEventListEnvelopeSchema,
   agentListEnvelopeSchema,
   errorEnvelopeSchema,
+  executionRunEnvelopeSchema,
+  executionRunListEnvelopeSchema,
   livenessEnvelopeSchema,
   readinessEnvelopeSchema,
   readinessErrorDetailsSchema,
-  type AgentDetailData,
+  tenantDiscoveryEnvelopeSchema,
+  type Agent,
+  type AgentEventListData,
   type AgentListData,
   type AgentStatus,
+  type AgentType,
+  type ExecutionRun,
+  type ExecutionRunListData,
   type LivenessData,
   type ReadinessData,
+  type TenantDiscoveryData,
   type RiskLevel,
 } from "./schemas";
 
@@ -47,20 +56,93 @@ export interface RequestOptions {
 }
 
 export interface AgentQuery {
-  status?: AgentStatus;
-  risk?: RiskLevel;
-  search?: string;
+  status?: AgentStatus | undefined;
+  risk?: RiskLevel | undefined;
+  agentType?: AgentType | undefined;
+  cursor?: string | undefined;
+  pageSize?: number | undefined;
 }
 
 export interface ApiClient {
   getLiveness(options?: RequestOptions): Promise<LivenessData>;
   getReadiness(options?: RequestOptions): Promise<ReadinessData>;
+  getMyTenants(options?: RequestOptions): Promise<TenantDiscoveryData>;
   listAgents(query?: AgentQuery, options?: RequestOptions): Promise<AgentListData>;
-  getAgent(agentId: string, options?: RequestOptions): Promise<AgentDetailData>;
+  getAgent(agentId: string, options?: RequestOptions): Promise<Agent>;
+  createAgent(input: AgentCreateInput, options?: RequestOptions): Promise<Agent>;
+  updateAgent(
+    agentId: string,
+    expectedRevision: number,
+    input: AgentUpdateInput,
+    options?: RequestOptions,
+  ): Promise<Agent>;
+  activateAgent(
+    agentId: string,
+    expectedRevision: number,
+    options?: RequestOptions,
+  ): Promise<Agent>;
+  disableAgent(agentId: string, expectedRevision: number, options?: RequestOptions): Promise<Agent>;
+  archiveAgent(
+    agentId: string,
+    expectedRevision: number,
+    reason: string,
+    options?: RequestOptions,
+  ): Promise<Agent>;
+  restoreAgent(
+    agentId: string,
+    expectedRevision: number,
+    reason: string,
+    options?: RequestOptions,
+  ): Promise<Agent>;
+  listAgentEvents(
+    agentId: string,
+    query?: AgentEventQuery,
+    options?: RequestOptions,
+  ): Promise<AgentEventListData>;
+  executeAgent(
+    agentId: string,
+    input: Record<string, unknown>,
+    options?: RequestOptions,
+  ): Promise<ExecutionRun>;
+  listAgentRuns(
+    agentId: string,
+    query?: AgentRunQuery,
+    options?: RequestOptions,
+  ): Promise<ExecutionRunListData>;
 }
 
 interface InternalRequestOptions extends RequestOptions {
   query?: Record<string, string | undefined>;
+  method?: "GET" | "POST" | "PATCH";
+  body?: unknown;
+  headers?: HeadersInit;
+}
+
+export interface AgentCreateInput {
+  slug: string;
+  name: string;
+  description: string;
+  agent_type: AgentType;
+  risk_level: RiskLevel;
+  config: Record<string, unknown>;
+}
+
+export interface AgentUpdateInput {
+  name?: string | undefined;
+  description?: string | undefined;
+  agent_type?: AgentType | undefined;
+  risk_level?: RiskLevel | undefined;
+  config?: Record<string, unknown> | undefined;
+}
+
+export interface AgentEventQuery {
+  cursor?: string | undefined;
+  pageSize?: number | undefined;
+}
+
+export interface AgentRunQuery {
+  cursor?: string | undefined;
+  pageSize?: number | undefined;
 }
 
 function buildUrl(
@@ -109,14 +191,24 @@ export function createApiClient({ baseUrl, fetchImpl }: ApiClientOptions): ApiCl
     options: InternalRequestOptions = {},
   ): Promise<T> {
     let response: Response;
+    const headers = new Headers(options.headers);
+    headers.set("Accept", "application/json");
+    if (options.body !== undefined) {
+      headers.set("Content-Type", "application/json");
+    }
+
     try {
       response = await requestFetch(buildUrl(baseUrl, path, options.query), {
-        method: "GET",
-        headers: { Accept: "application/json" },
+        method: options.method ?? "GET",
+        headers,
         credentials: "same-origin",
+        ...(options.body === undefined ? {} : { body: JSON.stringify(options.body) }),
         ...(options.signal ? { signal: options.signal } : {}),
       });
     } catch (error) {
+      if (error instanceof ApiError) {
+        throw error;
+      }
       if (error instanceof DOMException && error.name === "AbortError") {
         throw error;
       }
@@ -175,13 +267,20 @@ export function createApiClient({ baseUrl, fetchImpl }: ApiClientOptions): ApiCl
       }
     },
 
+    async getMyTenants(options) {
+      const envelope = await request("/me/tenants", tenantDiscoveryEnvelopeSchema, options);
+      return envelope.data;
+    },
+
     async listAgents(query, options) {
       const envelope = await request("/agents", agentListEnvelopeSchema, {
         ...options,
         query: {
           status: query?.status,
-          risk: query?.risk,
-          search: query?.search,
+          risk_level: query?.risk,
+          agent_type: query?.agentType,
+          cursor: query?.cursor,
+          page_size: query?.pageSize === undefined ? undefined : String(query.pageSize),
         },
       });
       return envelope.data;
@@ -192,6 +291,126 @@ export function createApiClient({ baseUrl, fetchImpl }: ApiClientOptions): ApiCl
         `/agents/${encodeURIComponent(agentId)}`,
         agentDetailEnvelopeSchema,
         options,
+      );
+      return envelope.data;
+    },
+
+    async createAgent(input, options) {
+      const envelope = await request("/agents", agentDetailEnvelopeSchema, {
+        ...options,
+        method: "POST",
+        body: input,
+      });
+      return envelope.data;
+    },
+
+    async activateAgent(agentId, expectedRevision, options) {
+      const envelope = await request(
+        `/agents/${encodeURIComponent(agentId)}/activate`,
+        agentDetailEnvelopeSchema,
+        {
+          ...options,
+          method: "POST",
+          headers: { "If-Match": `"agent-r${String(expectedRevision)}"` },
+        },
+      );
+      return envelope.data;
+    },
+
+    async updateAgent(agentId, expectedRevision, input, options) {
+      const envelope = await request(
+        `/agents/${encodeURIComponent(agentId)}`,
+        agentDetailEnvelopeSchema,
+        {
+          ...options,
+          method: "PATCH",
+          body: input,
+          headers: { "If-Match": `"agent-r${String(expectedRevision)}"` },
+        },
+      );
+      return envelope.data;
+    },
+
+    async disableAgent(agentId, expectedRevision, options) {
+      const envelope = await request(
+        `/agents/${encodeURIComponent(agentId)}/disable`,
+        agentDetailEnvelopeSchema,
+        {
+          ...options,
+          method: "POST",
+          headers: { "If-Match": `"agent-r${String(expectedRevision)}"` },
+        },
+      );
+      return envelope.data;
+    },
+
+    async archiveAgent(agentId, expectedRevision, reason, options) {
+      const envelope = await request(
+        `/agents/${encodeURIComponent(agentId)}/archive`,
+        agentDetailEnvelopeSchema,
+        {
+          ...options,
+          method: "POST",
+          body: { reason },
+          headers: { "If-Match": `"agent-r${String(expectedRevision)}"` },
+        },
+      );
+      return envelope.data;
+    },
+
+    async restoreAgent(agentId, expectedRevision, reason, options) {
+      const envelope = await request(
+        `/agents/${encodeURIComponent(agentId)}/restore`,
+        agentDetailEnvelopeSchema,
+        {
+          ...options,
+          method: "POST",
+          body: { reason },
+          headers: { "If-Match": `"agent-r${String(expectedRevision)}"` },
+        },
+      );
+      return envelope.data;
+    },
+
+    async listAgentEvents(agentId, query, options) {
+      const envelope = await request(
+        `/agents/${encodeURIComponent(agentId)}/events`,
+        agentEventListEnvelopeSchema,
+        {
+          ...options,
+          query: {
+            cursor: query?.cursor,
+            page_size: query?.pageSize === undefined ? undefined : String(query.pageSize),
+          },
+        },
+      );
+      return envelope.data;
+    },
+
+    async executeAgent(agentId, input, options) {
+      const envelope = await request(
+        `/agents/${encodeURIComponent(agentId)}/execute`,
+        executionRunEnvelopeSchema,
+        {
+          ...options,
+          method: "POST",
+          body: { input },
+        },
+      );
+      return envelope.data;
+    },
+
+    async listAgentRuns(agentId, query, options) {
+      const envelope = await request(
+        `/agents/${encodeURIComponent(agentId)}/runs`,
+        executionRunListEnvelopeSchema,
+        {
+          ...options,
+          query: {
+            cursor: query?.cursor,
+            page_size: query?.pageSize === undefined ? undefined : String(query.pageSize),
+          },
+        },
       );
       return envelope.data;
     },

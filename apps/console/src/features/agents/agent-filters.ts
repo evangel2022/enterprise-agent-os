@@ -2,7 +2,7 @@ import { z } from "zod";
 
 import type { Agent, AgentStatus, RiskLevel } from "@eaos/api-client";
 
-export const agentStatusOptions = ["all", "active", "pilot", "review", "draft"] as const;
+export const agentStatusOptions = ["all", "draft", "active", "disabled", "archived"] as const;
 export const riskLevelOptions = ["all", "low", "medium", "high"] as const;
 
 export const agentFilterSchema = z.object({
@@ -62,20 +62,14 @@ export function filterAgents(agents: readonly Agent[], filters: AgentFilterValue
     if (!query) {
       return true;
     }
-    const searchable = [
-      agent.name,
-      agent.summary,
-      agent.owner,
-      ...agent.tags,
-      ...agent.declared_tools.map((tool) => tool.name),
-    ]
+    const searchable = [agent.name, agent.slug, agent.description, agent.agent_type]
       .join(" ")
       .toLocaleLowerCase();
     return searchable.includes(query);
   });
 }
 
-export const statusOrder: readonly AgentStatus[] = ["active", "pilot", "review", "draft"];
+export const statusOrder: readonly AgentStatus[] = ["active", "draft", "disabled", "archived"];
 
 export function statusCounts(agents: readonly Agent[]): Record<AgentStatus, number> {
   return statusOrder.reduce<Record<AgentStatus, number>>(
@@ -83,12 +77,8 @@ export function statusCounts(agents: readonly Agent[]): Record<AgentStatus, numb
       counts[status] = agents.filter((agent) => agent.status === status).length;
       return counts;
     },
-    { active: 0, pilot: 0, review: 0, draft: 0 },
+    { active: 0, draft: 0, disabled: 0, archived: 0 },
   );
-}
-
-export function countDeclaredTools(agents: readonly Agent[]): number {
-  return agents.reduce((total, agent) => total + agent.declared_tools.length, 0);
 }
 
 export const uniqueRisks: readonly RiskLevel[] = ["low", "medium", "high"];

@@ -16,14 +16,15 @@ def test_unknown_route_uses_error_envelope(client: TestClient) -> None:
     assert payload["meta"]["request_id"] == response.headers["X-Request-ID"]
 
 
-def test_invalid_agent_filter_returns_validation_envelope(authenticated_client: TestClient) -> None:
+def test_agent_route_without_tenant_returns_tenant_selection_error(
+    authenticated_client: TestClient,
+) -> None:
     response = authenticated_client.get("/api/v1/agents?status=not-a-state")
 
-    assert response.status_code == 422
+    assert response.status_code == 400
     payload = response.json()
-    assert payload["error"]["code"] == "validation_error"
-    assert payload["error"]["details"]["errors"]
-    assert all("input" not in item for item in payload["error"]["details"]["errors"])
+    assert payload["error"]["code"] == "tenant_selection_required"
+    assert payload["meta"]["request_id"] == response.headers["X-Request-ID"]
 
 
 def test_unhandled_exception_message_is_not_leaked() -> None:

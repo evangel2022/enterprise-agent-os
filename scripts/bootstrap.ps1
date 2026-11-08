@@ -132,7 +132,7 @@ try {
             throw "pnpm install failed with exit code $LASTEXITCODE."
         }
 
-        Write-Host "Installing Python 3.12 environment from the uv lockfile..." -ForegroundColor Cyan
+        Write-Host "Installing Python 3.13 environment from the uv lockfile..." -ForegroundColor Cyan
         uv sync --directory backend --frozen
         if ($LASTEXITCODE -ne 0) {
             throw "uv sync failed with exit code $LASTEXITCODE."

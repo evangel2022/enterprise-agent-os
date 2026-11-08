@@ -81,8 +81,8 @@ executed in Phase 1-B.
 
 ### Requirement: Agent listing supports verified pagination and filtering
 
-The API SHALL provide tenant-scoped Agent listing with bounded pagination, deterministic sorting, text
-search, and status/risk/type filters. Counts SHALL be calculated from persisted tenant-scoped data.
+The API SHALL provide tenant-scoped Agent listing with bounded keyset pagination, deterministic
+sorting, and status/risk/type filters. Counts/summary endpoints are not part of Stage 5.4.
 
 #### Scenario: Paged listing
 
@@ -108,9 +108,9 @@ search, and status/risk/type filters. Counts SHALL be calculated from persisted 
 Authorized updates SHALL modify permitted metadata/configuration fields only and SHALL record the
 updated actor and timestamp.
 
-#### Scenario: Developer edits own Agent
+#### Scenario: Operator edits an Agent
 
-- **GIVEN** a developer created an Agent and the Agent is not archived
+- **GIVEN** an operator created an Agent and the Agent is not archived
 - **WHEN** they update permitted metadata or configuration
 - **THEN** the update succeeds
 - **AND** the creator and tenant ownership remain unchanged
@@ -125,7 +125,8 @@ updated actor and timestamp.
 ### Requirement: Agent lifecycle transitions are explicit
 
 Agent lifecycle SHALL use `draft`, `active`, `disabled`, and `archived`. New Agents SHALL begin as
-`draft`. Only declared transitions SHALL be accepted. Archived Agents MAY be restored only by
+`draft`. Only declared transitions SHALL be accepted. Activation SHALL require `agent:activate` and
+SHALL NOT be authorized by `agent:update`. Archived Agents MAY be restored only by
 Owner/Admin to `draft`; they SHALL NOT be unarchived through a normal status change.
 
 #### Scenario: Activation
@@ -141,9 +142,9 @@ Owner/Admin to `draft`; they SHALL NOT be unarchived through a normal status cha
 - **THEN** the API returns a conflict error
 - **AND** the stored status is unchanged
 
-#### Scenario: Developer cannot publish
+#### Scenario: Operator cannot publish
 
-- **GIVEN** a developer who created a draft Agent
+- **GIVEN** an operator who created a draft Agent
 - **WHEN** they attempt to change its lifecycle status
 - **THEN** the API denies the status change
 - **AND** the Agent metadata remains editable according to their scope
@@ -158,15 +159,15 @@ Owner/Admin to `draft`; they SHALL NOT be unarchived through a normal status cha
 
 ### Requirement: Archiving is the default deletion behavior
 
-`DELETE` SHALL archive an Agent rather than physically delete it. It SHALL require Owner/Admin
-authorization and a non-empty reason, and SHALL record actor, time, reason, request ID, and lifecycle
-state. Archived records SHALL remain in the registry and SHALL be the only eligible source for a future
-physical purge.
+`POST /agents/{agent_id}/archive` SHALL archive an Agent rather than physically delete it. It SHALL require
+Owner/Admin authorization, a non-empty reason, with the operation also requiring `If-Match`; it SHALL
+record actor, time, reason, request ID, and lifecycle state. Archived records SHALL remain in the
+registry and SHALL be the only eligible source for a future physical purge.
 
 #### Scenario: Authorized archive
 
 - **GIVEN** an owner or admin in tenant A and an active Agent
-- **WHEN** they delete the Agent with a valid reason
+- **WHEN** they invoke the archive route with a valid reason
 - **THEN** the Agent becomes archived but remains stored
 - **AND** the archive fields identify the actor and time
 - **AND** an append-only archive event contains the reason and request ID
@@ -186,9 +187,9 @@ physical purge.
 - **THEN** the API denies the operation without disclosing the Agent
 - **AND** the tenant B Agent remains unchanged
 
-#### Scenario: Viewer or developer archive attempt
+#### Scenario: Viewer, operator, or auditor archive attempt
 
-- **GIVEN** a viewer or developer in tenant A
+- **GIVEN** a viewer, operator, or auditor in tenant A
 - **WHEN** they attempt to archive or restore an Agent
 - **THEN** the API denies the request
 - **AND** the record remains
@@ -242,7 +243,7 @@ SHALL be removed once the persistent registry is active.
 
 #### Scenario: Console Agent creation
 
-- **GIVEN** an authorized developer, admin, or owner is signed in to a verified tenant
+- **GIVEN** an authorized operator, admin, or owner is signed in to a verified tenant
 - **WHEN** they complete the Agent creation form
 - **THEN** the Agent is created through the API and appears in that tenant's persisted list
 
@@ -251,7 +252,7 @@ SHALL be removed once the persistent registry is active.
 - **GIVEN** an admin or owner is viewing an archived or active Agent in tenant A
 - **WHEN** they choose archive or restore and provide a reason
 - **THEN** the action is sent to the real API and the returned status is reflected in the UI
-- **AND** the developer/viewer UI does not offer unauthorized actions
+- **AND** the operator/auditor/viewer UI does not offer unauthorized actions
 
 #### Scenario: Unauthenticated browser
 

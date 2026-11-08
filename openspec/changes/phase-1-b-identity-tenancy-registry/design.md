@@ -258,21 +258,29 @@ secret, and network-restricted; app-layer identity, membership, and role checks 
 
 ### 6. Role model
 
-Replace `member` with `developer` at the tenant level. Proposed capability matrix:
+The approved membership roles are exactly `owner`, `admin`, `operator`, `auditor`, and `viewer`.
+Legacy `member` rows migrate to `operator`. The exact permission matrix is defined by ADR-0011 and
+`backend/app/core/rbac.py`; RBAC is enforced after the verified TenantContext.
 
-| Action                                      | Viewer | Developer | Admin | Owner |
-| ------------------------------------------- | ------ | --------- | ----- | ----- |
-| Read `/me`, tenant Agents, summary          | Yes    | Yes       | Yes   | Yes   |
-| Create Draft Agent                          | No     | Yes       | Yes   | Yes   |
-| Edit own non-archived Agent metadata/config | No     | Yes       | Yes   | Yes   |
-| Edit another user's Agent                   | No     | No        | Yes   | Yes   |
-| Change lifecycle status                     | No     | No        | Yes   | Yes   |
-| Archive / restore an Agent                  | No     | No        | Yes   | Yes   |
-| Future tenant membership administration     | No     | No        | No    | Yes   |
+| Permission             | Owner | Admin | Operator | Auditor | Viewer |
+| ---------------------- | ----- | ----- | -------- | ------- | ------ |
+| agent:read             | yes   | yes   | yes      | yes     | yes    |
+| agent:create           | yes   | yes   | yes      | no      | no     |
+| agent:update           | yes   | yes   | yes      | no      | no     |
+| agent:activate         | yes   | yes   | no       | no      | no     |
+| agent:disable          | yes   | yes   | no       | no      | no     |
+| agent:archive          | yes   | yes   | no       | no      | no     |
+| agent:restore          | yes   | yes   | no       | no      | no     |
+| audit:read             | yes   | yes   | no       | yes     | no     |
+| member:read            | yes   | yes   | no       | yes     | no     |
+| member:manage          | yes   | yes   | no       | no      | no     |
+| tenant:settings:manage | yes   | no    | no       | no      | no     |
 
-Owner and Admin are intentionally treated the same for Agent operations in Phase 1-B; Owner-only tenant
-administration is deferred. Developer cannot activate/publish, archive, restore, or physically purge
-agents under this design. No physical purge API exists in Phase 1-B.
+JWT custom roles are not an authorization source. No client role or user ID can replace the verified
+TenantContext. Unknown roles/permissions and missing context default to deny. `member:manage` is a
+permission definition only; no Membership write API exists. Agent permissions are policy definitions
+only; Agent persistence remains later work. No dynamic role administration exists. `agent:activate` is
+a dedicated Owner/Admin permission, not an alias of `agent:update`; Operator activation is denied.
 
 ### 7. Agent Registry
 
@@ -280,7 +288,7 @@ Persistence and API are defined in ADR-0009 and the `agent-registry` spec. Desig
 
 - UUID `id`; tenant-unique immutable and permanently reserved `slug`- tenant-owned rows with RLS;
 - current configuration stored as validated JSONB; no `agent_versions` table in Phase 1-B;
-- `revision` increments on metadata/config/status/archive/restore changes;
+- `revision` increments on metadata/config/lifecycle/archive/restore changes;
 - statuses `draft`, `active`, `disabled`, `archived`;
 - create always draft; Owner/Admin transitions; archived can be restored to draft by Owner/Admin;
 - default delete is archival, requires Owner/Admin and a reason, and is recorded with actor/time/reason/
@@ -290,7 +298,7 @@ Persistence and API are defined in ADR-0009 and the `agent-registry` spec. Desig
   reservation;
 - an archived Agent does not release its slug;
 - server-side pagination/filter/sort with allowlists;
-- summary endpoint scoped by tenant and RLS;
+- a tenant-scoped summary endpoint is future work; Stage 5.4 does not expose it;
 - no seed manifest, no automatic import of illustrative seed records;
 - remove the seed API fields and seed UI labels;
 - Agent execution remains explicitly unavailable.
@@ -326,35 +334,40 @@ remains outside Alembic.
 
 ```text
 GET    /api/v1/me
+GET    /api/v1/me/tenants
 GET    /api/v1/agents
 POST   /api/v1/agents
-GET    /api/v1/agents/summary
 GET    /api/v1/agents/{agent_id}
 PATCH  /api/v1/agents/{agent_id}
-PATCH  /api/v1/agents/{agent_id}/status
-DELETE /api/v1/agents/{agent_id}          # archive (requires reason)
-POST   /api/v1/agents/{agent_id}/restore  # archived -> draft (requires reason)
+POST   /api/v1/agents/{agent_id}/activate
+POST   /api/v1/agents/{agent_id}/disable
+POST   /api/v1/agents/{agent_id}/archive
+POST   /api/v1/agents/{agent_id}/restore
+GET    /api/v1/agents/{agent_id}/events
 ```
 
 Contract points:
 
 - `/me` requires auth but no tenant header; returns a minimal current local profile (no email, OIDC
-  issuer, OIDC subject, or raw claims) and only the user's active memberships.
+  issuer, OIDC subject, or raw claims).
+- `/me/tenants` requires auth but no tenant header; returns only the current user's active memberships
+  in active tenants, with tenant id/slug/name and local role. It does not set or require
+  `eaos.tenant_id`; existing user-scoped RLS and `eaos_app` grants enforce visibility.
 - `/agents` and Agent subroutes require both bearer auth and a verified tenant selection.
-- List uses `page`, `page_size`, `search`, `status`, `risk_level`, `agent_type`, `sort`, `order`; sort
-  fields are allowlisted. Archived records remain queryable, including via the archived status filter.
+- List uses `page_size` (default 50, max 100), opaque `cursor` keyset pagination, and `status`,
+  `risk_level`, `agent_type` filters. Stable order is `(created_at, id)` descending.
 - Detail uses UUID path validation.
-- Create request: `name`, optional `slug`, `description`, `agent_type`, `risk_level`, `configuration`.
+- Create request: required `slug`, `name`, `description`, `agent_type`, `risk_level`, `config`.
 - Update request: allowed metadata/config fields only; slug, tenant, creator, ID, status excluded.
-- Status request: a valid non-archive lifecycle next state only.
-- `DELETE` archives and requires a reason; returns HTTP 200 with the archived Agent and lifecycle
-  record; it does not physically delete. A separate Owner/Admin `restore` requires a reason.
+- Mutations require exactly one strong `If-Match: "agent-r{revision}"`; missing returns 428, malformed
+  returns 400, stale revision returns 412 with the current visible revision/ETag.
+- Lifecycle routes are activate/disable/archive/restore; archive and restore require a reason.
+- `GET /events` requires `audit:read`; Agent create/update lifecycle requires their specific permission.
 - No physical purge endpoint exists in Phase 1-B.
-- Summary returns real persisted counts for the verified tenant.
-- Agent responses no longer include `source`, `read_only`, or seed notices. `created_by` exposes only
-  minimum local display identity, never email or OIDC subject.
-- The existing response envelope and request-ID behavior are preserved.
-- Overview consumes the authenticated summary endpoint; no fake/reference counts.
+- Summary counts remain future work; Stage 5.4 does not expose `/agents/summary`.
+- Agent responses no longer include `source`, `read_only`, or seed notices. `created_by`/`updated_by`
+  are UUID fields from the persisted row.
+- The existing response envelope and server-generated request-ID behavior are preserved.
 
 ### 9. Console architecture
 
@@ -381,8 +394,8 @@ protected (inside AppShell):
 - Login page uses the established Apple-white visual language and a single “Sign in with Keycloak”
   action. It does not create users or passwords.
 - Topbar replaces the “No auth” badge with a real user menu and tenant selector; it uses verified
-  `/me` data only. The user menu displays only minimal local profile fields and never exposes another
-  user's email or OIDC identity metadata.
+  `/me` and `/me/tenants` data only. The user menu displays only minimal local profile fields and never
+  exposes another user's email or OIDC identity metadata.
 - Tenant selection is a non-authoritative UI choice. Every API request includes `X-Tenant-ID`; the
   backend validates it.
 - API client gains:
@@ -444,8 +457,8 @@ keycloak        Keycloak 26.8.1, dev mode, dependency on keycloak-db health,
   development and production.
 - Dev-only provisioning:
   1. start Keycloak and obtain admin token;
-  2. create/verify dev users (owner, developer, viewer in tenant A; owner in tenant B; one provisioned-
-     nowhere unknown-login test user);
+  2. create/verify dev users (owner, operator, auditor, viewer in tenant A; owner in tenant B; one
+     provisioned-nowhere unknown-login test user);
   3. fetch their Keycloak subject IDs;
   4. insert local users (global directory) and tenant memberships through the bootstrap DB role;
   5. never run these secrets in production.
@@ -494,7 +507,7 @@ Test layers:
 
 **Playwright E2E**
 
-- real Keycloak login for owner/developer/viewer;
+- real Keycloak login for owner/operator/auditor/viewer;
 - protected route redirect and no-access behavior;
 - tenant selector and cache isolation;
 - create/edit/status/archive/restore Agents with real persistence and required reasons;
@@ -577,8 +590,7 @@ Stage 2 may start only after architecture review confirms the following:
    user-directory API or email/identity leakage.
 3. Existing bootstrap DB role remains migration/admin only; new `eaos_app` is the API runtime role.
 4. Client-supplied `X-Tenant-ID` is a selector only; server membership is authoritative.
-5. Role migration to owner/admin/developer/viewer, with Developer unable to change lifecycle status,
-   archive, or restore.
+5. Role migration to owner/admin/operator/auditor/viewer; permission enforcement follows ADR-0011.
 6. Agent contract: UUID ID + tenant-unique permanent slug, lifecycle
    `draft/active/disabled/archived`, archive-first delete, Owner/Admin restore, append-only lifecycle
    journal, no physical purge API, typed JSON configuration, no `agent_versions` table in Phase 1-B.

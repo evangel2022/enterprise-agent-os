@@ -142,10 +142,9 @@ services:
       POSTGRES_HOST: postgres
       POSTGRES_PORT: "5432"
       POSTGRES_DB: ${POSTGRES_DB:-enterprise_agent_os}
-      # Stage 2 Closure: the API runtime uses only the least-privilege app role.
-      # The migration script uses the separate eaos credential from .env.
-      POSTGRES_USER: ${APP_DB_USER:-eaos_app}
-      POSTGRES_PASSWORD: ${APP_DB_PASSWORD:?Set APP_DB_PASSWORD in .env (run scripts/bootstrap.ps1)}
+      # Stage 6.0: the API runtime receives only the least-privilege app role.
+      APP_DB_USER: ${APP_DB_USER:-eaos_app}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?Set APP_DB_PASSWORD in .env (run scripts/bootstrap.ps1)}
       REDIS_URL: redis://redis:6379/0
       OPA_URL: http://opa:8181
       READINESS_TIMEOUT_SECONDS: ${READINESS_TIMEOUT_SECONDS:-2.0}
@@ -180,6 +179,30 @@ services:
       retries: 12
       start_period: 20s
     restart: unless-stopped
+    logging: *default-logging
+
+  # Explicit one-shot migration service. It is separate from the API runtime
+  # and receives the owner credential only through this service's environment.
+  migrate:
+    profiles: ["migration"]
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+      args:
+        PYPI_INDEX_URL: ${PYPI_INDEX_URL:-https://pypi.org/simple}
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      POSTGRES_DB: ${POSTGRES_DB:-enterprise_agent_os}
+      POSTGRES_USER: ${POSTGRES_USER:-eaos}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (run scripts/bootstrap.ps1)}
+    entrypoint: ["/bin/sh", "-c"]
+    command: ["alembic upgrade head"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - default
     logging: *default-logging
 
   console:

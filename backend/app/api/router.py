@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends
 
-from app.api.routes import agents, health, me
+from app.api.routes import agents, execution, health, me
 from app.core.security import require_authenticated_principal
 
 api_router = APIRouter()
@@ -15,6 +15,7 @@ public_router.include_router(health.router)
 protected_router = APIRouter(dependencies=[Depends(require_authenticated_principal)])
 protected_router.include_router(me.router)
 protected_router.include_router(agents.router)
+protected_router.include_router(execution.router)
 
 api_router.include_router(public_router)
 api_router.include_router(protected_router)

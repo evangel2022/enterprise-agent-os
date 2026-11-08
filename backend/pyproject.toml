@@ -3,7 +3,7 @@ name = "eaos-backend"
 version = "0.1.0"
 description = "Enterprise Agent OS — Phase 1-A FastAPI foundation"
 readme = "README.md"
-requires-python = ">=3.12,<3.13"
+requires-python = ">=3.13,<3.14"
 dependencies = [
   "alembic==1.16.4",
   "asyncpg==0.30.0",
@@ -43,7 +43,7 @@ filterwarnings = [
 ]
 
 [tool.ruff]
-target-version = "py312"
+target-version = "py313"
 line-length = 100
 src = ["app", "tests"]
 

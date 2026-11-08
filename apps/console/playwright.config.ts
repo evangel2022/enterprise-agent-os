@@ -40,8 +40,7 @@ export default defineConfig({
   ],
   webServer: [
     {
-      command:
-        "uv run --project ../../backend uvicorn app.main:app --app-dir ../../backend --host 127.0.0.1 --port 8000",
+      command: "pwsh -NoProfile -File ../../scripts/lib/run-api-allowlisted.ps1",
       url: "http://127.0.0.1:8000/api/v1/health",
       cwd: consoleRoot,
       reuseExistingServer: !process.env.CI,

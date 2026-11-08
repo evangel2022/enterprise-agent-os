@@ -1,6 +1,8 @@
 # ADR-0009: Persistent Tenant-Scoped Agent Registry
 
-- **Status:** Accepted — Agent Registry implementation remains in a later Phase 1-B stage
+- **Status:** Accepted — Stage 5.1 schema, Stage 5.2 RLS/grants, Stage 5.3
+  Repository/Service/lifecycle, Stage 5.4 REST API, and Stage 5.6 real Keycloak/PostgreSQL verification
+  are implemented; Stage 5.7 API/developer documentation is current; Console remains future work
 - **Date:** 2026-11-05
 - **Phase:** 1-B
 - **Related:** [Phase 1-B audit](../PHASE-1B-AUDIT.md), [ADR-0008](0008-tenant-isolation-and-rls.md),
@@ -8,10 +10,10 @@
 
 ## Context
 
-Phase 1-A serves six illustrative agent records from `backend/app/data/agents.json` through an
-`AgentCatalogService`. The API is read-only, tenantless, unauthenticated, filters in Python, and
-returns seed-specific fields (`source`, `read_only`, notices, team owner, semver-like version,
-registered/reviewed dates).
+Phase 1-A served six illustrative agent records from `backend/app/data/agents.json` through an
+`AgentCatalogService`. That static API is removed in Stage 5.4 and replaced by the persistent,
+tenant-scoped REST registry. The old API was read-only, tenantless, unauthenticated, and returned
+seed-specific fields; it must not be reintroduced as a fallback.
 
 Phase 1-B requires persistent, tenant-scoped Agent management with CRUD, pagination, filtering,
 lifecycle, role authorization, and console integration. It must not imply an Agent Runtime or tool
@@ -138,9 +140,10 @@ lifecycle state; reactivation is a separate explicit transition.
 
 ### Archive, restore, and physical deletion
 
-- **Default deletion is archival.** `DELETE /api/v1/agents/{agent_id}` performs an archive operation, not
-  physical deletion. It requires a non-empty reason, must be performed by Owner/Admin, and returns the
-  archived Agent with HTTP 200.
+- **Default deletion is archival.** There is no physical `DELETE /api/v1/agents/{agent_id}` route in
+  Phase 1-B; an attempted DELETE receives `405 method_not_allowed`. Archiving is the explicit
+  `POST /api/v1/agents/{agent_id}/archive` operation. It requires a non-empty reason, must be performed
+  by Owner/Admin, and returns the archived Agent with HTTP 200.
 - Archiving records `archived_at`, `archived_by`, a lifecycle event containing the reason, request ID,
   actor, and time.
 - Archived Agents remain queryable through the registry (including an explicit archived status filter)
@@ -161,15 +164,17 @@ lifecycle state; reactivation is a separate explicit transition.
 
 ### Roles
 
-The Agent Registry uses the tenant capability matrix in ADR-0008:
+The Agent Registry uses the exact permission matrix in [ADR-0011](0011-rbac.md):
 
-- Viewer: read.
-- Developer: create Draft agents and edit metadata/config of their own non-archived agents; cannot
-  change lifecycle status, archive, restore, or purge.
-- Admin/Owner: full tenant-scoped creation, editing, lifecycle transition, archive, and restore.
+- Owner/Admin: full tenant-scoped Agent creation, editing, activation, lifecycle transition, archive,
+  and restore.
+- Operator: Agent read/create/update; no activation, disable, archive, restore, or tenant settings.
+- Auditor: Agent read, audit read, and member read; no Agent writes or lifecycle changes.
+- Viewer: Agent read only.
+- `member:manage` is a permission definition; no Membership write API exists.
 - Physical purge is not exposed in Phase 1-B, so no role receives a normal deletion capability.
-- Candidate behavior for user confirmation: if Developers should be able to publish/activate their own
-  agents, this must be explicitly approved; the proposed default keeps activation with Admin/Owner.
+- JWT roles and client-supplied roles are not authorization sources; the verified local membership
+  role is authoritative.
 
 The API enforces permissions; the Console only reflects them. Hiding a button is never the security
 control.
@@ -183,52 +188,61 @@ GET    /api/v1/me
 
 GET    /api/v1/agents
 POST   /api/v1/agents
-GET    /api/v1/agents/summary
 GET    /api/v1/agents/{agent_id}
-PATCH  /api/v1/agents/{agent_id}
-PATCH  /api/v1/agents/{agent_id}/status
-DELETE /api/v1/agents/{agent_id}          # archive; requires reason
-POST   /api/v1/agents/{agent_id}/restore  # archived -> draft; requires reason
+PATCH  /api/v1/agents/{agent_id}                 # If-Match required
+POST   /api/v1/agents/{agent_id}/activate        # If-Match required
+POST   /api/v1/agents/{agent_id}/disable         # If-Match required
+POST   /api/v1/agents/{agent_id}/archive         # If-Match + reason required
+POST   /api/v1/agents/{agent_id}/restore         # If-Match + reason required
+GET    /api/v1/agents/{agent_id}/events          # audit:read
 ```
 
 `GET /agents` query parameters:
 
-- `page` (default 1);
-- `page_size` (default 20, max 100);
-- `search` (name/description/slug, bounded length);
-- `status`, `risk_level`, `agent_type`;
-- `sort` from a strict allowlist; `order=asc|desc`.
+- `page_size` (default 50, max 100);
+- `cursor` (opaque keyset cursor; stable `(created_at, id)` order);
+- `status`, `agent_type`, and `risk_level` filters.
+
+Agent mutations use strong `ETag: "agent-r{revision}"`; `PATCH` and lifecycle routes require exactly
+one `If-Match` value. Missing `If-Match` returns 428, malformed/weak/wildcard/multiple values return 400,
+and stale revisions return 412 with the current visible revision/ETag. No automatic retry occurs.
+
+The API error envelope is the existing `{error: {code, message, details}, meta: {request_id, ...}}`
+shape. Agent event reads require `audit:read`, not `agent:read`. The request ID is server-generated and
+is authoritative for audit events and error responses.
 
 Response:
 
 ```json
 {
-  "items": [
-    {
-      "id": "5c7e...",
-      "slug": "customer-support-triage",
-      "name": "Customer Support Triage",
-      "description": "Classifies inbound support requests.",
-      "agent_type": "assistant",
-      "status": "draft",
-      "risk_level": "medium",
-      "configuration": {
-        "schema_version": 1,
-        "tags": ["support"],
-        "declared_tools": []
-      },
-      "revision": 1,
-      "created_by": { "id": "...", "display_name": "Avery Analyst" },
-      "created_at": "...",
-      "updated_at": "...",
-      "archived_at": null,
-      "archived_by": null
-    }
-  ],
-  "page": 1,
-  "page_size": 20,
-  "total": 1,
-  "total_pages": 1
+  "data": {
+    "items": [
+      {
+        "id": "5c7e...",
+        "slug": "customer-support-triage",
+        "name": "Customer Support Triage",
+        "description": "Classifies inbound support requests.",
+        "agent_type": "assistant",
+        "status": "draft",
+        "risk_level": "medium",
+        "config": {
+          "schema_version": 1,
+          "tags": ["support"],
+          "declared_tools": []
+        },
+        "revision": 1,
+        "created_by": "…",
+        "updated_by": "…",
+        "created_at": "...",
+        "updated_at": "...",
+        "archived_at": null,
+        "archived_by": null
+      }
+    ],
+    "next_cursor": null,
+    "has_more": false
+  },
+  "meta": { "request_id": "...", "timestamp": "..." }
 }
 ```
 
@@ -238,26 +252,30 @@ The existing API envelope remains:
 { "data": { ... }, "meta": { "request_id": "...", "timestamp": "..." } }
 ```
 
-`GET /agents/summary` returns real persisted counts for Overview (total, by status, by risk level).
-Summary routes must be registered before `/{agent_id}` so `summary` is never parsed as an agent ID.
+The API exposes no physical-delete route. `POST /agents/{agent_id}/archive` requires a non-empty reason;
+`DELETE` is not an alias and returns 405. Archived Agents remain queryable and restorable, and their
+tenant-unique slug remains permanently reserved. No cascade or ordinary application operation may remove
+lifecycle event history.
 
-Create body excludes tenant, actor, status, ID, and timestamps. Update body excludes slug and tenant.
-Status changes use a dedicated endpoint. Archive/restore use a required bounded `reason` field and
-write a lifecycle event. Error mapping:
+Error mapping:
 
+- `400` malformed cursor or If-Match;
 - `401` unauthenticated/invalid token;
 - `403` no tenant membership or insufficient role;
 - `404` unknown/cross-tenant agent;
 - `409` duplicate slug or invalid transition;
-- `422` validation error, including missing/oversized archive or restore reason;
-- `201` create, `200` read/update/archive/restore. No physical delete response exists in Phase 1-B.
+- `412` stale revision/ETag;
+- `422` validation/configuration error, including missing/oversized archive or restore reason;
+- `428` missing If-Match;
+- `201` create; `200` read/update/lifecycle. No physical delete route exists in Phase 1-B.
 
 ### Contract migration and seed removal
 
-- Remove `backend/app/data/agents.json`, `AgentSeedManifest`, `AgentCatalogService`,
-  seed-only dependency wiring, seed labels, notices, and seed-only tests.
+- Removed `backend/app/data/agents.json`, `AgentSeedManifest`, `AgentCatalogService`, and seed-only
+  backend dependency wiring/tests in Stage 5.4.
 - Do not import the six illustrative records into production tables. They are reference/demo content,
   not tenant-owned data. Real agents are created through the authenticated API or test fixtures.
+- Console seed labels/notices remain frontend future work; this backend API does not serve seed data.
 - Update the shared API client Zod schemas, typed methods, UI types, pages, tests, and docs in the same
   phase. No compatibility endpoint that continues serving seed data may remain.
 - Keep the existing `/api/v1/agents` and `/api/v1/agents/{agent_id}` path shapes but change semantics
@@ -308,7 +326,7 @@ Real PostgreSQL and real Keycloak are required for acceptance. Coverage must inc
 
 - The seed-shaped API and client code are a deliberate breaking change.
 - There is no historical configuration version in this phase.
-- Developers cannot activate, archive, or restore agents unless the proposed role matrix is changed.
+- Operators cannot activate, archive, or restore agents; those actions remain Owner/Admin-only.
 - Archived Agents and their slugs remain in the registry, so storage/name space is not reclaimed in
   Phase 1-B.
 - Physical purge is deferred; organizations needing hard deletion must wait for the approved retention

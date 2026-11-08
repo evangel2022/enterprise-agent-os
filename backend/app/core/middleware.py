@@ -15,15 +15,20 @@ _REQUEST_ID_PATTERN = re.compile(r"^[A-Za-z0-9._:-]{8,128}$")
 
 
 class RequestContextMiddleware(BaseHTTPMiddleware):
-    """Attach a correlation ID, emit safe headers, and record request duration.
+    """Attach a server-generated correlation ID, emit safe headers, and record duration.
 
-    Incoming IDs are accepted only when they match a bounded, header-safe
-    pattern. Exceptions are logged and re-raised; they are never swallowed.
+    The audit/correlation request ID is always generated server-side. A client
+    X-Request-ID may be retained for diagnostics, but it never becomes the audit
+    request ID and cannot overwrite the server value. Exceptions are logged and
+    re-raised; they are never swallowed.
     """
 
     async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
         incoming = request.headers.get("X-Request-ID", "")
-        request_id = incoming if _REQUEST_ID_PATTERN.fullmatch(incoming) else str(uuid.uuid4())
+        request.state.client_request_id = (
+            incoming if _REQUEST_ID_PATTERN.fullmatch(incoming) else None
+        )
+        request_id = str(uuid.uuid4())
         request.state.request_id = request_id
         started = time.perf_counter()
 

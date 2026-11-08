@@ -22,14 +22,17 @@ def test_liveness_returns_unified_envelope(client: TestClient) -> None:
     assert response.headers["X-Content-Type-Options"] == "nosniff"
 
 
-def test_liveness_preserves_safe_correlation_id(client: TestClient) -> None:
+def test_liveness_ignores_client_correlation_id_and_generates_server_id(client: TestClient) -> None:
     response = client.get("/api/v1/health", headers={"X-Request-ID": "console-test-123"})
 
     assert response.status_code == 200
-    assert response.json()["meta"]["request_id"] == "console-test-123"
+    request_id = response.json()["meta"]["request_id"]
+    assert request_id != "console-test-123"
+    assert len(request_id) == 36
+    assert response.headers["X-Request-ID"] == request_id
 
 
-def test_liveness_rejects_unsafe_correlation_id(client: TestClient) -> None:
+def test_liveness_ignores_unsafe_correlation_id(client: TestClient) -> None:
     response = client.get("/api/v1/health", headers={"X-Request-ID": "bad id with spaces"})
 
     assert response.status_code == 200

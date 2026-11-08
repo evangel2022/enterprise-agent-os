@@ -27,15 +27,11 @@ import {
   Input,
   Label,
   PageHeader,
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
   cn,
   type DataTableColumn,
 } from "@eaos/ui";
 
-import { AgentStatusBadge, RiskBadge, SeedDataBadge } from "../components/agents/agent-badges";
-import { SeedInventoryNotice } from "../components/seed-inventory-notice";
+import { AgentStatusBadge, RiskBadge } from "../components/agents/agent-badges";
 import {
   agentFilterSchema,
   emptyAgentFilters,
@@ -44,6 +40,7 @@ import {
   writeAgentFilters,
   type AgentFilterValues,
 } from "../features/agents/agent-filters";
+import { agentTypeLabel } from "../features/agents/presentation";
 import { useDocumentTitle } from "../hooks/use-document-title";
 import { formatDate } from "../lib/format";
 import { presentError } from "../lib/errors";
@@ -72,7 +69,12 @@ export function AgentsPage() {
     reset(readAgentFilters(searchParams));
   }, [searchParams, reset]);
 
-  const allAgents = query.data?.items ?? [];
+  const pages = query.data?.pages ?? [];
+  const allAgents = pages.flatMap((page) => page.items);
+  const lastPage = pages.at(-1);
+  const hasMore = lastPage?.has_more ?? false;
+  const nextCursor = lastPage?.next_cursor ?? null;
+  const canLoadMore = Boolean(hasMore && nextCursor);
   const visibleAgents = filterAgents(allAgents, currentFilters);
   const activeFilterCount = [
     currentFilters.search.length > 0,
@@ -95,7 +97,7 @@ export function AgentsPage() {
       id: "agent",
       header: "Agent",
       cell: (agent) => (
-        <div className="flex min-w-[220px] items-center gap-3">
+        <div className="flex min-w-[240px] items-center gap-3">
           <span className="flex size-8 shrink-0 items-center justify-center rounded-[9px] border border-line bg-[#fafafa] text-ink-muted">
             <Bot className="size-4" strokeWidth={1.7} aria-hidden="true" />
           </span>
@@ -106,19 +108,21 @@ export function AgentsPage() {
             >
               {agent.name}
             </Link>
-            <p className="mt-0.5 max-w-[320px] truncate text-[11px] text-ink-subtle">
-              {agent.summary}
+            <p className="mt-0.5 max-w-[360px] truncate text-[11px] text-ink-subtle">
+              {agent.description || "No description"}
             </p>
           </div>
         </div>
       ),
     },
     {
-      id: "owner",
-      header: "Owner",
+      id: "type",
+      header: "Type",
       headerClassName: "hidden lg:table-cell",
       className: "hidden lg:table-cell",
-      cell: (agent) => <span className="text-[12px] text-ink-muted">{agent.owner}</span>,
+      cell: (agent) => (
+        <span className="text-[12px] text-ink-muted">{agentTypeLabel[agent.agent_type]}</span>
+      ),
     },
     {
       id: "status",
@@ -133,24 +137,22 @@ export function AgentsPage() {
       cell: (agent) => <RiskBadge risk={agent.risk_level} />,
     },
     {
-      id: "tools",
-      header: "Tools",
+      id: "revision",
+      header: "Rev.",
       headerClassName: "hidden md:table-cell",
       className: "hidden md:table-cell",
       cell: (agent) => (
-        <span className="text-[12px] tabular-nums text-ink-muted">
-          {agent.declared_tools.length}
-        </span>
+        <span className="text-[12px] tabular-nums text-ink-muted">{agent.revision}</span>
       ),
     },
     {
-      id: "reviewed",
-      header: "Last reviewed",
+      id: "updated",
+      header: "Updated",
       headerClassName: "hidden xl:table-cell",
       className: "hidden xl:table-cell",
       cell: (agent) => (
         <span className="text-[12px] tabular-nums text-ink-muted">
-          {formatDate(agent.last_reviewed_at)}
+          {formatDate(agent.updated_at)}
         </span>
       ),
     },
@@ -176,14 +178,13 @@ export function AgentsPage() {
       <PageHeader
         eyebrow="Workspace"
         title="Agents"
-        description="Explore the read-only Phase 1-A agent inventory. Search and filter declared records; registration and execution remain out of scope."
+        description="Explore the read-only Agent inventory for the selected tenant. Search and filter the records returned by the API; registration and execution remain out of scope."
         meta={
           <>
-            <SeedDataBadge />
             <Badge variant="accent">
-              {query.data ? `${String(query.data.registry_total)} seed records` : "Loading records"}
+              {query.data ? `${allAgents.length} loaded${hasMore ? "+" : ""}` : "Loading records"}
             </Badge>
-            <span className="text-[11px] text-ink-subtle">Read-only · No runtime</span>
+            <span className="text-[11px] text-ink-subtle">Read-only · Live API</span>
           </>
         }
         actions={
@@ -196,32 +197,23 @@ export function AgentsPage() {
               <RefreshCw className={cn(query.isFetching && "animate-spin")} aria-hidden="true" />
               Refresh
             </Button>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <span tabIndex={0} className="inline-flex rounded-[10px]">
-                  <Button disabled aria-label="Register agent — planned for Phase 1-B">
-                    <Plus aria-hidden="true" />
-                    New agent
-                  </Button>
-                </span>
-              </TooltipTrigger>
-              <TooltipContent>
-                Agent registration and lifecycle persistence are planned for Phase 1-B.
-              </TooltipContent>
-            </Tooltip>
+            <Button asChild>
+              <Link to="/agents/new">
+                <Plus aria-hidden="true" />
+                New agent
+              </Link>
+            </Button>
           </>
         }
       />
 
       <div className="mt-6 space-y-5">
-        {query.data ? <SeedInventoryNotice notice={query.data.notice} /> : null}
-
         <Card className="min-w-0">
           <CardHeader className="items-center">
             <div>
               <CardTitle>Filter inventory</CardTitle>
               <p className="mt-1 text-[12px] text-ink-muted">
-                Search names, owners, tags, and declared tool names
+                Search names, slugs, descriptions, and Agent types
               </p>
             </div>
             <span
@@ -231,7 +223,7 @@ export function AgentsPage() {
             >
               {query.isPending
                 ? "Loading…"
-                : `${String(visibleAgents.length)} of ${String(allAgents.length)} records`}
+                : `${String(visibleAgents.length)} of ${String(allAgents.length)} loaded records`}
             </span>
           </CardHeader>
           <CardContent className="pt-4">
@@ -253,7 +245,7 @@ export function AgentsPage() {
                   <Input
                     id="agent-search"
                     type="search"
-                    placeholder="Search agents or tools"
+                    placeholder="Search agents"
                     className="pl-8"
                     aria-invalid={errors.search ? true : undefined}
                     aria-describedby={errors.search ? "agent-search-error" : undefined}
@@ -268,14 +260,14 @@ export function AgentsPage() {
               </div>
 
               <div className="space-y-1.5">
-                <Label htmlFor="agent-status">Reference state</Label>
+                <Label htmlFor="agent-status">State</Label>
                 <div className="relative">
                   <select id="agent-status" className={selectClassName} {...register("status")}>
                     <option value="all">All states</option>
-                    <option value="active">Active</option>
-                    <option value="pilot">Pilot</option>
-                    <option value="review">In review</option>
                     <option value="draft">Draft</option>
+                    <option value="active">Active</option>
+                    <option value="disabled">Disabled</option>
+                    <option value="archived">Archived</option>
                   </select>
                   <ChevronDown
                     className="pointer-events-none absolute right-2.5 top-1/2 size-3.5 -translate-y-1/2 text-ink-subtle"
@@ -320,7 +312,7 @@ export function AgentsPage() {
             <div>
               <CardTitle>Agent inventory</CardTitle>
               <p className="mt-1 text-[12px] text-ink-muted">
-                Reference records from the version-controlled seed manifest
+                Records returned by the selected tenant API
               </p>
             </div>
             {activeFilterCount > 0 ? (
@@ -343,21 +335,21 @@ export function AgentsPage() {
               rows={visibleAgents}
               getRowKey={(agent) => agent.id}
               ariaLabel="Read-only agent inventory"
-              caption="Agent records, reference state, risk, declared tools, and review dates"
+              caption="Agent records, type, state, risk, revision, and update time"
               isLoading={query.isPending}
               emptyState={
                 allAgents.length === 0 ? (
                   <EmptyState
                     icon={Bot}
-                    title="No agent records are available"
-                    description="The API is reachable but the Phase 1-A seed inventory is empty."
+                    title="No Agents in this tenant"
+                    description="The API is reachable but this tenant has no Agent records."
                     compact
                   />
                 ) : (
                   <EmptyState
                     icon={SearchX}
                     title="No agents match these filters"
-                    description="Try a broader search or clear the reference state and risk filters."
+                    description="Try a broader search or clear the state and risk filters."
                     compact
                     action={
                       <Button variant="secondary" size="sm" onClick={resetFilters}>
@@ -369,11 +361,35 @@ export function AgentsPage() {
               }
             />
           )}
+
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-3 text-[11px] text-ink-subtle">
+            {hasMore ? (
+              canLoadMore ? (
+                <>
+                  <span>More records are available.</span>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => void query.fetchNextPage()}
+                    disabled={query.isFetchingNextPage}
+                  >
+                    {query.isFetchingNextPage ? "Loading…" : "Load more"}
+                  </Button>
+                </>
+              ) : (
+                <span role="alert">
+                  The API reported more records but did not provide a next cursor.
+                </span>
+              )
+            ) : (
+              <span>{allAgents.length > 0 ? "End of list" : "No records to paginate"}</span>
+            )}
+          </div>
         </Card>
 
         <p className="px-1 text-[11px] leading-5 text-ink-subtle">
-          Seed records are illustrative governance data, not live deployments. Selection, creation,
-          lifecycle changes, and execution are not available in Phase 1-A.
+          These records are read-only API data for the selected tenant. Creation, lifecycle changes,
+          execution, and policy management are not available.
         </p>
       </div>
     </div>

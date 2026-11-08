@@ -3,39 +3,39 @@ from __future__ import annotations
 from dataclasses import dataclass
 from uuid import UUID
 
-from fastapi import Header
-
 from app.core.errors import AppError
+from app.domain.models import MembershipRole
 
 
 @dataclass(frozen=True, slots=True)
 class TenantContext:
-    """Reserved tenant context.
+    """Server-constructed tenant authorization context.
 
-    No user identity is inferred here. Until Keycloak/OIDC is integrated,
-    tenant-scoped data routes must not be exposed: a client-provided header is
-    not proof of membership. Phase 1-B will construct this object only from a
-    validated token claim and set the PostgreSQL ``eaos.tenant_id`` session
-    variable inside the same transaction as every tenant-scoped query.
+    No field is copied from a request body or an unverified JWT claim. user_id
+    comes from Stage 3 authentication; tenant_id, membership_id and role come
+    from the local membership row after RLS-protected lookup.
     """
 
+    user_id: UUID
     tenant_id: UUID
+    membership_id: UUID
+    role: MembershipRole
 
 
-async def resolve_tenant_context(
-    x_tenant_id: str | None = Header(default=None, alias="X-Tenant-ID"),
-) -> TenantContext:
-    if x_tenant_id is None:
+def parse_tenant_selection(value: str | None) -> UUID:
+    """Validate the client tenant selector; it is not an authorization proof."""
+
+    if value is None or not value.strip():
         raise AppError(
             status_code=400,
-            code="tenant_context_required",
-            message="A tenant context is required for this operation.",
+            code="tenant_selection_required",
+            message="An X-Tenant-ID header is required for this operation.",
         )
     try:
-        return TenantContext(tenant_id=UUID(x_tenant_id))
+        return UUID(value.strip())
     except ValueError as exc:
         raise AppError(
             status_code=400,
-            code="invalid_tenant_context",
-            message="The tenant context is not a valid UUID.",
+            code="invalid_tenant_selection",
+            message="X-Tenant-ID must be a valid UUID.",
         ) from exc

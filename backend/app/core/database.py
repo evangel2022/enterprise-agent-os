@@ -10,10 +10,10 @@ from sqlalchemy.ext.asyncio import (
     create_async_engine,
 )
 
-from app.core.config import Settings
+from app.core.config import AppSettings
 
 
-def build_engine(settings: Settings) -> AsyncEngine:
+def build_engine(settings: AppSettings) -> AsyncEngine:
     return create_async_engine(
         settings.database_url,
         echo=settings.debug,

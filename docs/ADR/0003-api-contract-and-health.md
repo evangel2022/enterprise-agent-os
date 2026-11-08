@@ -4,6 +4,10 @@
 - **Date:** 2026-11-05
 - **Phase:** 1-A
 
+> **Historical note:** the Python 3.12 decision recorded here was later migrated to the Python 3.13
+> project target; see [ADR-0015](0015-python-313-security-exception.md). Other decisions remain
+> historical.
+
 ## Context
 
 The foundation needs a stable API contract that later identity, policy, and runtime modules can extend

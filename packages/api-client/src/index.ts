@@ -1,15 +1,30 @@
 export { ApiError, createApiClient } from "./client";
-export type { AgentQuery, ApiClient, ApiClientOptions, RequestOptions } from "./client";
+export type {
+  AgentCreateInput,
+  AgentEventQuery,
+  AgentQuery,
+  AgentUpdateInput,
+  ApiClient,
+  ApiClientOptions,
+  RequestOptions,
+} from "./client";
 export type {
   Agent,
-  AgentDetailData,
+  AgentEvent,
+  AgentEventAction,
+  AgentEventListData,
   AgentListData,
   AgentStatus,
-  AgentTool,
+  AgentType,
   DependencyCheck,
+  ExecutionRun,
+  ExecutionRunError,
+  ExecutionRunListData,
+  ExecutionStatus,
   LivenessData,
   ReadinessData,
   ResponseMeta,
   RiskLevel,
-  ToolCategory,
+  TenantDiscoveryData,
+  TenantMembershipSummary,
 } from "./schemas";

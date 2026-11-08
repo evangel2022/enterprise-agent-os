@@ -1,4 +1,4 @@
-import type { AgentStatus, RiskLevel, ToolCategory } from "@eaos/api-client";
+import type { AgentStatus, AgentType, RiskLevel } from "@eaos/api-client";
 import type { StatusTone } from "@eaos/ui";
 
 interface StatusPresentation {
@@ -8,9 +8,9 @@ interface StatusPresentation {
 
 export const agentStatusPresentation: Record<AgentStatus, StatusPresentation> = {
   active: { label: "Active", tone: "success" },
-  pilot: { label: "Pilot", tone: "info" },
-  review: { label: "In review", tone: "warning" },
+  disabled: { label: "Disabled", tone: "warning" },
   draft: { label: "Draft", tone: "neutral" },
+  archived: { label: "Archived", tone: "neutral" },
 };
 
 export const riskPresentation: Record<RiskLevel, StatusPresentation> = {
@@ -19,18 +19,15 @@ export const riskPresentation: Record<RiskLevel, StatusPresentation> = {
   high: { label: "High risk", tone: "danger" },
 };
 
-export const toolCategoryLabel: Record<ToolCategory, string> = {
-  knowledge: "Knowledge",
-  data: "Data",
-  communication: "Communication",
-  productivity: "Productivity",
-  security: "Security",
-  finance: "Finance",
+export const agentTypeLabel: Record<AgentType, string> = {
+  assistant: "Assistant",
+  workflow: "Workflow",
+  integration: "Integration",
 };
 
 export const chartColors: Record<AgentStatus, string> = {
   active: "#34a853",
-  pilot: "#0071e3",
-  review: "#c47f17",
+  disabled: "#c47f17",
   draft: "#a1a1a6",
+  archived: "#6e6e73",
 };

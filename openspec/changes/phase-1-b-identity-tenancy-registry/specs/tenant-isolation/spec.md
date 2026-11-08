@@ -170,8 +170,8 @@ including rollback and concurrent reuse scenarios.
 
 ### Requirement: Tenant roles govern permitted actions
 
-Tenant membership SHALL carry exactly one of `owner`, `admin`, `developer`, or `viewer`, and the API
-SHALL authorize tenant capabilities from the verified membership role.
+Tenant membership SHALL carry exactly one of `owner`, `admin`, `operator`, `auditor`, or `viewer`, and
+the API SHALL authorize tenant capabilities from the verified membership role.
 
 #### Scenario: Viewer restrictions
 
@@ -180,12 +180,19 @@ SHALL authorize tenant capabilities from the verified membership role.
 - **THEN** the API denies the operation
 - **AND** reads allowed to viewers remain available
 
-#### Scenario: Developer scope
+#### Scenario: Operator scope
 
-- **GIVEN** a user with developer role in tenant A
-- **WHEN** they create an Agent or edit an Agent they created within the allowed lifecycle state
-- **THEN** the operation is allowed
-- **AND** operations outside the developer capability matrix are denied
+- **GIVEN** a user with operator role in tenant A
+- **WHEN** they create an Agent or edit Agent metadata/configuration within the allowed lifecycle state
+- **THEN** the operation is allowed according to the ADR-0011 matrix
+- **AND** operations outside the operator permission set are denied
+
+#### Scenario: Auditor scope
+
+- **GIVEN** a user with auditor role in tenant A
+- **WHEN** they read Agent/audit/member data allowed by ADR-0011
+- **THEN** reads are allowed
+- **AND** Agent writes and lifecycle changes are denied
 
 #### Scenario: Tenant administrator
 
@@ -202,9 +209,10 @@ exposing tenants or memberships of other users.
 #### Scenario: Current user profile
 
 - **GIVEN** an authenticated local principal
-- **WHEN** the Console requests the current-user endpoint
-- **THEN** the response contains that principal and only their active memberships
+- **WHEN** the Console requests `/api/v1/me/tenants`
+- **THEN** the response contains that principal's active memberships in active tenants
 - **AND** it does not include other users' memberships or arbitrary tenant records
+- **AND** it does not require `X-Tenant-ID` or set `eaos.tenant_id`
 
 ### Requirement: Tenant context cannot be spoofed through request data
 

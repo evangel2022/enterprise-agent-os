@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
 from uuid import UUID
 
 import pytest
@@ -8,15 +7,26 @@ from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.database import get_db_session
 from app.core.jwt_validator import JwtValidationError, VerifiedIdentity
 from app.core.security import require_authenticated_principal
+from app.core.uow import get_request_uow
 from app.domain.models import User
 from app.main import app
 
 ISSUER = "http://localhost:8180/realms/enterprise-agent-os-test"
 AUDIENCE = "enterprise-agent-os-api"
 ACTIVE_USER_ID = UUID("22222222-2222-2222-2222-222222222222")
+
+
+class StubUow:
+    def __init__(self, session: AsyncSession) -> None:
+        self.session = session
+
+    async def set_user_id(self, user_id: UUID) -> None:
+        return None
+
+    async def set_tenant_id(self, tenant_id: UUID) -> None:
+        return None
 
 
 class FakeValidator:
@@ -98,10 +108,7 @@ async def test_unknown_local_user_is_403_without_jit(
     original_validator = app.state.jwt_validator
     app.state.jwt_validator = validator
 
-    async def session_override() -> AsyncIterator[AsyncSession]:
-        yield sqlite_session
-
-    app.dependency_overrides[get_db_session] = session_override
+    app.dependency_overrides[get_request_uow] = lambda: StubUow(sqlite_session)
     try:
         response = client.get(
             "/api/v1/me",
@@ -109,7 +116,7 @@ async def test_unknown_local_user_is_403_without_jit(
         )
         before = await sqlite_session.scalar(select(func.count()).select_from(User))
     finally:
-        app.dependency_overrides.pop(get_db_session, None)
+        app.dependency_overrides.pop(get_request_uow, None)
         app.state.jwt_validator = original_validator
 
     assert response.status_code == 403
@@ -127,17 +134,14 @@ async def test_active_local_user_is_accepted(
     original_validator = app.state.jwt_validator
     app.state.jwt_validator = validator
 
-    async def session_override() -> AsyncIterator[AsyncSession]:
-        yield sqlite_session
-
-    app.dependency_overrides[get_db_session] = session_override
+    app.dependency_overrides[get_request_uow] = lambda: StubUow(sqlite_session)
     try:
         response = client.get(
             "/api/v1/me",
             headers={"Authorization": "Bearer good-token"},
         )
     finally:
-        app.dependency_overrides.pop(get_db_session, None)
+        app.dependency_overrides.pop(get_request_uow, None)
         app.state.jwt_validator = original_validator
 
     assert response.status_code == 200
@@ -157,17 +161,14 @@ async def test_inactive_local_user_is_403(
     original_validator = app.state.jwt_validator
     app.state.jwt_validator = validator
 
-    async def session_override() -> AsyncIterator[AsyncSession]:
-        yield sqlite_session
-
-    app.dependency_overrides[get_db_session] = session_override
+    app.dependency_overrides[get_request_uow] = lambda: StubUow(sqlite_session)
     try:
         response = client.get(
             "/api/v1/me",
             headers={"Authorization": "Bearer good-token"},
         )
     finally:
-        app.dependency_overrides.pop(get_db_session, None)
+        app.dependency_overrides.pop(get_request_uow, None)
         app.state.jwt_validator = original_validator
 
     assert response.status_code == 403

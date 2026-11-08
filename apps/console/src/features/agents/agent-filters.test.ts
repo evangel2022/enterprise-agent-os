@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 
 import {
   agentFilterSchema,
-  countDeclaredTools,
   emptyAgentFilters,
   filterAgents,
   readAgentFilters,
@@ -12,39 +11,39 @@ import {
 import { fixtureAgents } from "../../test/fixtures";
 
 describe("agent filters", () => {
-  it("filters by reference state and risk", () => {
+  it("filters by Agent state and risk", () => {
     const result = filterAgents(fixtureAgents, {
       ...emptyAgentFilters,
-      status: "pilot",
+      status: "draft",
       risk: "high",
     });
 
-    expect(result.map((agent) => agent.id)).toEqual(["invoice-reconciliation"]);
+    expect(result.map((agent) => agent.id)).toEqual(["22222222-2222-4222-8222-222222222222"]);
   });
 
-  it("searches names, owners, tags, and declared tools without case sensitivity", () => {
+  it("searches names, slugs, descriptions, and Agent types without case sensitivity", () => {
     expect(
-      filterAgents(fixtureAgents, { ...emptyAgentFilters, search: "HELP-CENTER" }).map(
+      filterAgents(fixtureAgents, { ...emptyAgentFilters, search: "SUPPORT" }).map(
         (agent) => agent.id,
       ),
-    ).toEqual(["customer-support-triage"]);
+    ).toEqual(["11111111-1111-4111-8111-111111111111"]);
     expect(
-      filterAgents(fixtureAgents, { ...emptyAgentFilters, search: "finance operations" }).map(
+      filterAgents(fixtureAgents, { ...emptyAgentFilters, search: "workflow" }).map(
         (agent) => agent.id,
       ),
-    ).toEqual(["invoice-reconciliation"]);
+    ).toEqual(["22222222-2222-4222-8222-222222222222"]);
   });
 
   it("round-trips the URL query state and ignores unknown values", () => {
     const params = writeAgentFilters({
       search: "  invoice  ",
-      status: "pilot",
+      status: "draft",
       risk: "high",
     });
-    expect(params.toString()).toBe("q=invoice&status=pilot&risk=high");
+    expect(params.toString()).toBe("q=invoice&status=draft&risk=high");
     expect(readAgentFilters(params)).toEqual({
       search: "invoice",
-      status: "pilot",
+      status: "draft",
       risk: "high",
     });
 
@@ -56,14 +55,13 @@ describe("agent filters", () => {
     });
   });
 
-  it("counts reference states and declared tools", () => {
+  it("counts the current API Agent states", () => {
     expect(statusCounts(fixtureAgents)).toEqual({
       active: 1,
-      pilot: 1,
-      review: 0,
-      draft: 0,
+      draft: 1,
+      disabled: 0,
+      archived: 0,
     });
-    expect(countDeclaredTools(fixtureAgents)).toBe(3);
   });
 
   it("rejects overlong search input at the form boundary", () => {

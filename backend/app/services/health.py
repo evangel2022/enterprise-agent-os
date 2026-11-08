@@ -10,7 +10,7 @@ from redis.asyncio import Redis
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from app.core.config import Settings
+from app.core.config import AppSettings
 from app.schemas.common import utc_now
 from app.schemas.health import DependencyCheck, LivenessData, ReadinessData
 
@@ -29,7 +29,7 @@ class HealthService:
         redis_url: str,
         opa_url: str,
         timeout_seconds: float,
-        settings: Settings,
+        settings: AppSettings,
     ) -> None:
         self._engine = engine
         self._redis_url = redis_url

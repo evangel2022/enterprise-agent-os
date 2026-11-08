@@ -6,7 +6,6 @@ import {
   Clock3,
   RefreshCw,
   ShieldAlert,
-  Wrench,
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import {
@@ -37,11 +36,14 @@ import {
   cn,
 } from "@eaos/ui";
 
-import { AgentStatusBadge, RiskBadge, SeedDataBadge } from "../components/agents/agent-badges";
+import { AgentStatusBadge, RiskBadge } from "../components/agents/agent-badges";
 import { ReadinessPanel } from "../components/readiness-panel";
-import { SeedInventoryNotice } from "../components/seed-inventory-notice";
-import { countDeclaredTools, statusCounts, statusOrder } from "../features/agents/agent-filters";
-import { agentStatusPresentation, chartColors } from "../features/agents/presentation";
+import { statusCounts, statusOrder } from "../features/agents/agent-filters";
+import {
+  agentStatusPresentation,
+  agentTypeLabel,
+  chartColors,
+} from "../features/agents/presentation";
 import { useDocumentTitle } from "../hooks/use-document-title";
 import { presentError } from "../lib/errors";
 import { useAgentsQuery, useReadinessQuery } from "../lib/queries";
@@ -53,13 +55,16 @@ export function OverviewPage() {
   const agentsQuery = useAgentsQuery();
   const readinessQuery = useReadinessQuery();
   const data = agentsQuery.data;
-  const agents = data?.items ?? [];
+  const pages = data?.pages ?? [];
+  const agents = pages.flatMap((page) => page.items);
+  const lastPage = pages.at(-1);
+  const hasMore = lastPage?.has_more ?? false;
   const counts = statusCounts(agents);
   const highRiskCount = agents.filter((agent) => agent.risk_level === "high").length;
   const isLoading = agentsQuery.isPending;
   const queryError = agentsQuery.isError ? presentError(agentsQuery.error) : undefined;
   const recentAgents = [...agents]
-    .sort((left, right) => Date.parse(right.registered_at) - Date.parse(left.registered_at))
+    .sort((left, right) => Date.parse(right.created_at) - Date.parse(left.created_at))
     .slice(0, 4);
 
   const chartData = statusOrder.map((status) => ({
@@ -83,9 +88,11 @@ export function OverviewPage() {
         description="A clear view of the governed agent workspace, its declared capabilities, and the services this foundation depends on."
         meta={
           <>
-            <StatusBadge label="Phase 1-A foundation" tone="info" />
-            <SeedDataBadge />
-            <span className="text-[11px] text-ink-subtle">No production authentication</span>
+            <StatusBadge label="Live tenant inventory" tone="info" />
+            <Badge variant="accent">
+              {agents.length} loaded{hasMore ? "+" : ""}
+            </Badge>
+            <span className="text-[11px] text-ink-subtle">OIDC session active</span>
           </>
         }
         actions={
@@ -105,8 +112,6 @@ export function OverviewPage() {
       />
 
       <div className="mt-6 space-y-5">
-        {data ? <SeedInventoryNotice notice={data.notice} /> : null}
-
         {queryError ? (
           <Card>
             <ErrorState
@@ -124,8 +129,8 @@ export function OverviewPage() {
           <Card>
             <EmptyState
               icon={Bot}
-              title="No seed records are available"
-              description="The API is reachable but returned an empty Phase 1-A inventory."
+              title="No Agents in this tenant"
+              description="The API is reachable but this tenant has no Agent records."
             />
           </Card>
         ) : data ? (
@@ -135,22 +140,22 @@ export function OverviewPage() {
               className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4"
             >
               <StatCard
-                label="Registered records"
-                value={data.registry_total}
-                detail="Read-only seed inventory"
+                label="Loaded records"
+                value={agents.length}
+                detail={hasMore ? "More pages are available" : "All available records loaded"}
                 icon={Bot}
               />
               <StatCard
-                label="Active references"
+                label="Active"
                 value={counts.active}
-                detail="Reference state only; no runtime is running"
+                detail="Current Agent state in this page set"
                 icon={Activity}
               />
               <StatCard
-                label="Declared tools"
-                value={countDeclaredTools(agents)}
-                detail="Tool contracts only; no MCP gateway"
-                icon={Wrench}
+                label="Draft"
+                value={counts.draft}
+                detail="Draft Agents are not running"
+                icon={Bot}
               />
               <StatCard
                 label="High-risk records"
@@ -164,17 +169,17 @@ export function OverviewPage() {
               <Card className="flex min-w-0 flex-col">
                 <CardHeader>
                   <div>
-                    <CardTitle>Agent reference mix</CardTitle>
+                    <CardTitle>Agent state mix</CardTitle>
                     <p className="mt-1 text-[12px] text-ink-muted">
-                      Distribution of the seeded agent inventory by reference state
+                      Distribution of loaded Agent records by API state
                     </p>
                   </div>
-                  <Badge variant="outline">Seed</Badge>
+                  <Badge variant="outline">Live</Badge>
                 </CardHeader>
                 <CardContent className="flex flex-1 flex-col pb-4">
                   <div
                     role="img"
-                    aria-label={`Agent reference mix: ${chartData
+                    aria-label={`Agent state mix: ${chartData
                       .map((entry) => `${entry.label} ${entry.count}`)
                       .join(", ")}`}
                     className="h-[218px] w-full"
@@ -246,7 +251,7 @@ export function OverviewPage() {
                 </CardContent>
                 <CardFooter className="justify-between">
                   <span className="text-[11px] text-ink-subtle">
-                    Illustrative seed records, not deployed agents
+                    Loaded from the current tenant API
                   </span>
                   <Link
                     to="/agents"
@@ -265,9 +270,9 @@ export function OverviewPage() {
               <Card className="min-w-0">
                 <CardHeader className="items-center">
                   <div>
-                    <CardTitle>Recent seed records</CardTitle>
+                    <CardTitle>Recent Agents</CardTitle>
                     <p className="mt-1 text-[12px] text-ink-muted">
-                      Latest additions to the reference inventory
+                      Most recently created loaded records
                     </p>
                   </div>
                   <Link
@@ -293,7 +298,7 @@ export function OverviewPage() {
                               {agent.name}
                             </p>
                             <p className="mt-0.5 truncate text-[11px] text-ink-subtle">
-                              {agent.owner} · {agent.declared_tools.length} declared tools
+                              {agentTypeLabel[agent.agent_type]} · {agent.description}
                             </p>
                           </div>
                           <AgentStatusBadge status={agent.status} />

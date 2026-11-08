@@ -30,8 +30,8 @@ tenant-scoped persistent Agent Registry.
   fields are introduced.
 - **BREAKING:** replace the reserved tenant header parser with server-validated tenant access; the
   client-selected `X-Tenant-ID` is only a requested tenant and never proof of membership.
-- Add `viewer`, `developer`, `admin`, and `owner` tenant capabilities, migrating legacy `member`
-  semantics to `developer`.
+- Add `viewer`, `operator`, `auditor`, `admin`, and `owner` tenant capabilities, migrating legacy
+  `member` semantics to `operator`.
 - **BREAKING:** split database credentials into a migration/bootstrap role and a least-privilege
   application runtime role with no superuser, BYPASSRLS, ownership, or DDL rights.
 - Replace the Phase 1-A membership RLS policy with non-recursive policies requiring both verified tenant

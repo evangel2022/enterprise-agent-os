@@ -1,4 +1,6 @@
-import { Cloud, LockKeyhole, Menu, PanelLeftClose, PanelLeftOpen, ShieldAlert } from "lucide-react";
+import { Building2, Cloud, LockKeyhole, Menu, PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useAuth } from "react-oidc-context";
 import { useLocation } from "react-router-dom";
 
 import {
@@ -11,8 +13,10 @@ import {
   cn,
 } from "@eaos/ui";
 
+import { UserMenu } from "../auth/user-menu";
 import { useLivenessQuery, useReadinessQuery } from "../../lib/queries";
 import { formatLatency } from "../../lib/format";
+import { clearTenantSelection, useTenantContext } from "../../tenants/tenant-context";
 import { pageTitles } from "./navigation";
 
 interface TopbarProps {
@@ -64,10 +68,26 @@ function ReadinessIndicator() {
 
 export function Topbar({ sidebarCollapsed, onToggleSidebar, onOpenNavigation }: TopbarProps) {
   const location = useLocation();
+  const auth = useAuth();
+  const queryClient = useQueryClient();
+  const tenantContext = useTenantContext();
   const { data: liveness } = useLivenessQuery();
   const currentSection =
     pageTitles[location.pathname] ??
     (location.pathname.startsWith("/agents/") ? "Agent detail" : "Console");
+  const profile = auth.user?.profile;
+  const displayName =
+    (typeof profile?.name === "string" && profile.name) ||
+    (typeof profile?.preferred_username === "string" && profile.preferred_username) ||
+    "Signed in";
+  const displayDetail =
+    typeof profile?.email === "string" && profile.email ? profile.email : "OIDC session";
+
+  const signOut = () => {
+    clearTenantSelection();
+    queryClient.clear();
+    void auth.signoutRedirect();
+  };
 
   return (
     <header className="sticky top-0 z-30 flex h-16 items-center gap-3 border-b border-line bg-white px-4 sm:px-6 lg:px-8">
@@ -105,22 +125,31 @@ export function Topbar({ sidebarCollapsed, onToggleSidebar, onOpenNavigation }: 
 
         <ReadinessIndicator />
 
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <span
-              tabIndex={0}
-              className="hidden h-8 cursor-default items-center gap-1.5 rounded-full border border-line bg-white px-2.5 text-[11px] font-medium text-ink-muted outline-none focus-visible:ring-[3px] focus-visible:ring-accent/20 md:inline-flex"
-              aria-label="Authentication is not configured in Phase 1-A"
-            >
-              <ShieldAlert className="size-3 text-warning" strokeWidth={1.9} aria-hidden="true" />
-              No auth
-            </span>
-          </TooltipTrigger>
-          <TooltipContent side="bottom" className="max-w-[280px]">
-            Phase 1-A does not include identity or session authentication. The Console exposes
-            read-only reference data and must not be treated as a production control plane.
-          </TooltipContent>
-        </Tooltip>
+        {tenantContext ? (
+          <>
+            <Separator orientation="vertical" className="hidden h-5 sm:block" />
+            <label className="hidden items-center gap-1.5 rounded-full border border-line bg-white px-2.5 sm:flex">
+              <Building2 className="size-3.5 shrink-0 text-ink-subtle" aria-hidden="true" />
+              <span className="sr-only">Current tenant</span>
+              <select
+                aria-label="Current tenant"
+                className="h-8 max-w-[190px] appearance-none bg-transparent pr-1 text-[11px] font-medium text-ink outline-none"
+                value={tenantContext.tenant.tenant_id}
+                onChange={(event) => tenantContext.selectTenant(event.target.value)}
+              >
+                {tenantContext.tenants.map((tenant) => (
+                  <option key={tenant.tenant_id} value={tenant.tenant_id}>
+                    {tenant.tenant_name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </>
+        ) : null}
+
+        <Separator orientation="vertical" className="hidden h-5 sm:block" />
+
+        <UserMenu name={displayName} detail={displayDetail} onSignOut={signOut} />
 
         <Separator orientation="vertical" className="hidden h-5 sm:block" />
 

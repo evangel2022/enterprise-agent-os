@@ -6,10 +6,8 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import Depends, Header, Request
-from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.config import Settings
-from app.core.database import get_db_session
+from app.core.config import AppSettings
 from app.core.errors import AppError
 from app.core.jwt_validator import (
     JwksUnavailableError,
@@ -18,6 +16,7 @@ from app.core.jwt_validator import (
     VerifiedIdentity,
 )
 from app.core.responses import get_request_id
+from app.core.uow import RequestUnitOfWork, get_request_uow
 from app.repositories.identity_repository import (
     IdentityIntegrityError,
     SqlAlchemyIdentityRepository,
@@ -32,7 +31,7 @@ class AuthenticatedPrincipal:
     is_active: bool
 
 
-def build_jwt_validator(settings: Settings) -> JwtValidator | None:
+def build_jwt_validator(settings: AppSettings) -> JwtValidator | None:
     """Build the validator only when the complete OIDC configuration exists."""
 
     if not settings.oidc_configured:
@@ -94,7 +93,7 @@ def _jwt_error_to_app_error(exc: JwtValidationError, request: Request) -> AppErr
 
 async def require_authenticated_principal(
     request: Request,
-    session: Annotated[AsyncSession, Depends(get_db_session)],
+    uow: Annotated[RequestUnitOfWork, Depends(get_request_uow)],
     authorization: Annotated[str | None, Header(alias="Authorization")] = None,
 ) -> AuthenticatedPrincipal:
     validator: JwtValidator | None = getattr(request.app.state, "jwt_validator", None)
@@ -115,7 +114,7 @@ async def require_authenticated_principal(
     except JwtValidationError as exc:
         raise _jwt_error_to_app_error(exc, request) from exc
 
-    repository = SqlAlchemyIdentityRepository(session)
+    repository = SqlAlchemyIdentityRepository(uow.session)
     try:
         local_identity = await repository.get_active_user_by_oidc_identity(
             issuer=identity.issuer,
@@ -159,6 +158,7 @@ async def require_authenticated_principal(
             "user_id": str(local_identity.user_id),
         },
     )
+    await uow.set_user_id(local_identity.user_id)
     return AuthenticatedPrincipal(
         user_id=local_identity.user_id,
         is_active=local_identity.is_active,

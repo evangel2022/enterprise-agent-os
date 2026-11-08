@@ -136,8 +136,16 @@ issuer/subject, or raw token claims through ordinary business APIs.
 
 - **GIVEN** an authenticated principal
 - **WHEN** the Console requests `/api/v1/me`
-- **THEN** the response contains only that principal's minimal local profile and verified memberships
+- **THEN** the response contains only that principal's minimal local profile
 - **AND** it contains no email, OIDC issuer, OIDC subject, or raw token claims
+
+#### Scenario: Current-user tenant discovery
+
+- **GIVEN** an authenticated principal
+- **WHEN** the Console requests `/api/v1/me/tenants`
+- **THEN** the response contains only that principal's active memberships in active tenants
+- **AND** it contains tenant ID/slug/name and local role only
+- **AND** it requires no `X-Tenant-ID` and does not expose another user's memberships
 
 #### Scenario: No user directory
 

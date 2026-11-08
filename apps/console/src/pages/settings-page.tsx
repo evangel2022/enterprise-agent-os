@@ -129,11 +129,11 @@ export function SettingsPage() {
       <PageHeader
         eyebrow="System"
         title="Settings"
-        description="Local Console preferences and a factual view of the API environment. Authentication, tenant administration, and production configuration are not available in Phase 1-A."
+        description="Local Console preferences and a factual view of the API environment. OIDC authentication is active; tenant administration and production configuration remain outside Phase 1-A."
         meta={
           <>
             <Badge variant="outline">Console preferences</Badge>
-            <StatusBadge label="No authenticated identity" tone="warning" />
+            <StatusBadge label="OIDC authenticated" tone="success" />
           </>
         }
       />
@@ -312,8 +312,9 @@ export function SettingsPage() {
                   aria-hidden="true"
                 />
                 <p className="text-[11px] leading-5 text-warning">
-                  No authentication, authorization, or production session exists. Do not deploy this
-                  Console as a governed production control plane yet.
+                  OIDC authentication is active for this Console session. Tenant administration and
+                  production authorization workflows are not implemented. Do not deploy this Console
+                  as a governed production control plane yet.
                 </p>
               </div>
               <ul className="space-y-3">

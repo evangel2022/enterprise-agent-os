@@ -1,79 +1,137 @@
 from __future__ import annotations
 
 from datetime import datetime
-from enum import StrEnum
-from typing import Literal
+from typing import Any
+from uuid import UUID
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field
 
+from app.domain.models import (
+    Agent,
+    AgentAction,
+    AgentEvent,
+    AgentRiskLevel,
+    AgentStatus,
+    AgentType,
+)
 
-class AgentStatus(StrEnum):
-    ACTIVE = "active"
-    PILOT = "pilot"
-    REVIEW = "review"
-    DRAFT = "draft"
-
-
-class RiskLevel(StrEnum):
-    LOW = "low"
-    MEDIUM = "medium"
-    HIGH = "high"
+_SLUG_PATTERN = r"^[a-z0-9]+(?:-[a-z0-9]+)*$"
 
 
-class ToolCategory(StrEnum):
-    KNOWLEDGE = "knowledge"
-    DATA = "data"
-    COMMUNICATION = "communication"
-    PRODUCTIVITY = "productivity"
-    SECURITY = "security"
-    FINANCE = "finance"
+class AgentCreateRequest(BaseModel):
+    """Agent creation fields. Server owns id/tenant/status/revision/actors."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    slug: str = Field(min_length=1, max_length=80, pattern=_SLUG_PATTERN)
+    name: str = Field(min_length=1, max_length=160)
+    description: str = Field(max_length=4000)
+    agent_type: AgentType
+    risk_level: AgentRiskLevel
+    config: dict[str, Any]
 
 
-class AgentTool(BaseModel):
-    name: str = Field(min_length=2, max_length=120)
-    category: ToolCategory
-    description: str = Field(min_length=4, max_length=280)
+class AgentUpdateRequest(BaseModel):
+    """Mutable Agent fields only. Lifecycle state is changed by dedicated routes."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str | None = Field(default=None, min_length=1, max_length=160)
+    description: str | None = Field(default=None, max_length=4000)
+    agent_type: AgentType | None = None
+    risk_level: AgentRiskLevel | None = None
+    config: dict[str, Any] | None = None
 
 
-class Agent(BaseModel):
-    id: str = Field(pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
-    name: str = Field(min_length=2, max_length=120)
-    summary: str = Field(min_length=12, max_length=320)
+class LifecycleRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    reason: str | None = Field(default=None, max_length=1000)
+
+
+class AgentResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: UUID
+    slug: str
+    name: str
+    description: str
+    agent_type: AgentType
     status: AgentStatus
-    risk_level: RiskLevel
-    owner: str = Field(min_length=2, max_length=120)
-    version: str = Field(pattern=r"^\d+\.\d+\.\d+$")
-    tags: list[str] = Field(default_factory=list, max_length=12)
-    declared_tools: list[AgentTool] = Field(default_factory=list, max_length=20)
-    registered_at: datetime
-    last_reviewed_at: datetime | None = None
-    source: Literal["seed"] = "seed"
-    read_only: Literal[True] = True
+    risk_level: AgentRiskLevel
+    config: dict[str, Any]
+    revision: int
+    created_by: UUID
+    updated_by: UUID
+    created_at: datetime
+    updated_at: datetime
+    archived_at: datetime | None
+    archived_by: UUID | None
 
-
-class AgentSeedManifest(BaseModel):
-    manifest_version: str
-    generated_at: datetime
-    notice: str
-    agents: list[Agent]
-
-    @model_validator(mode="after")
-    def validate_unique_ids(self) -> AgentSeedManifest:
-        ids = [agent.id for agent in self.agents]
-        if len(ids) != len(set(ids)):
-            raise ValueError("Agent seed manifest contains duplicate agent IDs")
-        return self
+    @classmethod
+    def from_agent(cls, agent: Agent) -> AgentResponse:
+        return cls(
+            id=agent.id,
+            slug=agent.slug,
+            name=agent.name,
+            description=agent.description,
+            agent_type=agent.agent_type,
+            status=agent.status,
+            risk_level=agent.risk_level,
+            config=agent.configuration,
+            revision=agent.revision,
+            created_by=agent.created_by,
+            updated_by=agent.updated_by,
+            created_at=agent.created_at,
+            updated_at=agent.updated_at,
+            archived_at=agent.archived_at,
+            archived_by=agent.archived_by,
+        )
 
 
 class AgentListData(BaseModel):
-    items: list[Agent]
-    total: int
-    registry_total: int
-    source: Literal["seed"] = "seed"
-    notice: str
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[AgentResponse]
+    next_cursor: str | None
+    has_more: bool
 
 
-class AgentDetailData(BaseModel):
-    agent: Agent
-    source: Literal["seed"] = "seed"
-    notice: str
+class AgentEventResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: UUID
+    agent_id: UUID
+    actor_user_id: UUID
+    action: AgentAction
+    from_status: AgentStatus | None
+    to_status: AgentStatus | None
+    reason: str | None
+    revision: int
+    request_id: str
+    occurred_at: datetime
+    metadata: dict[str, Any]
+
+    @classmethod
+    def from_event(cls, event: AgentEvent) -> AgentEventResponse:
+        return cls(
+            id=event.id,
+            agent_id=event.agent_id,
+            actor_user_id=event.actor_user_id,
+            action=event.action,
+            from_status=event.from_status,
+            to_status=event.to_status,
+            reason=event.reason,
+            revision=event.revision,
+            request_id=event.request_id,
+            occurred_at=event.occurred_at,
+            metadata=event.event_metadata,
+        )
+
+
+class AgentEventListData(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[AgentEventResponse]
+    next_cursor: str | None
+    has_more: bool

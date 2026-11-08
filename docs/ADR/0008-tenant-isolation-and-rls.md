@@ -1,9 +1,12 @@
 # ADR-0008: Tenant Isolation, Database Roles, and RLS
 
-- **Status:** Accepted — Stage 2 database role/identity grants implemented; RLS integration pending
+- **Status:** Accepted — Stage 4 tenant RLS, UoW, RBAC, and runtime-role guard implemented;
+  Agent RLS remains future work
 - **Date:** 2026-11-05
 - **Phase:** 1-B
 - **Related:** [Phase 1-B audit](../PHASE-1B-AUDIT.md), [ADR-0007](0007-oidc-identity.md),
+  [ADR-0010](0010-membership-resolver.md), [ADR-0011](0011-rbac.md),
+  [ADR-0012](0012-membership-lifecycle.md), [ADR-0013](0013-tenant-selection.md),
   OpenSpec change `phase-1-b-identity-tenancy-registry`
 
 ## Context
@@ -37,7 +40,8 @@ The `users` table is a **global identity directory**, not a tenant-owned resourc
 - identity resolution is isolated behind an `IdentityRepository` boundary with the minimum required
   read operation; tenant business services do not perform ad-hoc user lookups;
 - no ordinary business endpoint may list, search, or retrieve arbitrary users;
-- `/me` returns only the authenticated principal and that principal's verified tenant memberships;
+- `/me` returns only the authenticated principal's minimal local identity fields and no user directory;
+  tenant memberships are resolved only through the server-side tenant context path;
 - ordinary business responses must not expose email addresses, OIDC issuer, OIDC subject, or raw
   token claims; agent responses expose only the minimum creator/actor display fields needed by the UI;
 - the app role receives `SELECT` on `users` only for authentication and display-field joins; no user
@@ -136,114 +140,58 @@ deployments remains a separate critical control.
 
 ### Tenant role model
 
-Migrate the current membership role set from `owner/admin/member/viewer` to
-`owner/admin/developer/viewer`. Any existing `member` rows are migrated to `developer`; no role is
-granted implicitly.
+The only valid membership roles are `owner`, `admin`, `operator`, `auditor`, and `viewer`. The
+earlier role model is superseded by [ADR-0011](0011-rbac.md). Legacy `member` rows are migrated
+to `operator`.
 
-Proposed capability matrix:
+The exact permission matrix is maintained in ADR-0011 and in `backend/app/core/rbac.py`; the ADR-0011
+matrix is authoritative. RBAC is enforced after the verified TenantContext and before business side
+effects. It does not replace RLS.
 
-| Capability                                            | Viewer | Developer | Admin | Owner                        |
-| ----------------------------------------------------- | ------ | --------- | ----- | ---------------------------- |
-| Read agents, summaries, own `/me`                     | Yes    | Yes       | Yes   | Yes                          |
-| Create a Draft agent                                  | No     | Yes       | Yes   | Yes                          |
-| Edit metadata/configuration of own non-archived agent | No     | Yes       | Yes   | Yes                          |
-| Edit any tenant agent                                 | No     | No        | Yes   | Yes                          |
-| Change agent lifecycle status                         | No     | No        | Yes   | Yes                          |
-| Archive an Agent / restore an archived Agent          | No     | No        | Yes   | Yes                          |
-| Future tenant membership administration               | No     | No        | No    | Yes (not implemented in 1-B) |
+### Runtime database role startup guard
 
-The API is authoritative for these checks. RLS enforces tenant boundaries; the role matrix is enforced
-in service/authorization code after membership is verified.
+The API runtime defaults to `eaos_app` and uses separate `APP_DB_USER`/`APP_DB_PASSWORD` settings from
+the migration-only `POSTGRES_USER`/`POSTGRES_PASSWORD`. Before accepting requests, the application
+queries the live PostgreSQL catalog and fails startup unless the actual session/current role is the
+configured app role, is not SUPERUSER/BYPASSRLS, owns no public tables or the database, has no role
+memberships (including `SET ROLE eaos` ability), has the approved column grants, has no table-level
+SELECT or write grants on protected tables, and cannot create schema objects.
 
-### Proposed RLS policies
+The check is read-only and does not create roles or modify grants. Unit tests may replace the function
+with a test stub because they use SQLite; the dedicated runtime-role integration suite exercises the
+real function against real `eaos_app`, `eaos`, and negative test roles.
 
-The existing `tenant_memberships` policy is replaced. The replacement avoids a recursive policy graph:
-the membership policy references only the local row's `user_id` and the immutable `eaos.user_id` GUC; it
-never queries `tenants`.
+### Implemented tenant/membership RLS
 
-```sql
-ALTER TABLE tenant_memberships ENABLE ROW LEVEL SECURITY;
-ALTER TABLE tenant_memberships FORCE ROW LEVEL SECURITY;
+Migration `0005_tenant_rls_grants` implements:
 
-DROP POLICY IF EXISTS tenant_memberships_tenant_isolation ON tenant_memberships;
+- `tenant_memberships_self_select` — user GUC-scoped SELECT;
+- restrictive membership INSERT/UPDATE/DELETE denial;
+- `tenants_self_membership_select` — active tenant plus active membership for the user GUC;
+- restrictive tenant INSERT/UPDATE/DELETE denial;
+- RLS `ENABLE` + `FORCE` on both tables;
+- no app table-level SELECT; only the approved column grants;
+- removal of the old `tenant_memberships_tenant_isolation` policy.
 
-CREATE POLICY tenant_memberships_self_select
-ON tenant_memberships
-FOR SELECT
-TO eaos_app
-USING (
-  user_id = NULLIF(current_setting('eaos.user_id', true), '')::uuid
-);
-```
+The actual policy definitions are authoritative in
+`backend/migrations/versions/20261105_0005_tenant_rls_grants.py` and the live catalog. This ADR does
+not duplicate the SQL as a second source of truth.
 
-`tenants` gains a SELECT policy so `/me` can show only tenant names the principal belongs to. It does not
-grant access merely because a tenant ID appears in a GUC:
+Agent RLS remains future Stage 5 work; no Agent table exists in Stage 4.
 
-```sql
-ALTER TABLE tenants ENABLE ROW LEVEL SECURITY;
-ALTER TABLE tenants FORCE ROW LEVEL SECURITY;
+### Future Agent RLS
 
-CREATE POLICY tenants_member_select
-ON tenants
-FOR SELECT
-TO eaos_app
-USING (
-  EXISTS (
-    SELECT 1
-    FROM tenant_memberships tm
-    WHERE tm.tenant_id = tenants.id
-      AND tm.user_id = NULLIF(current_setting('eaos.user_id', true), '')::uuid
-  )
-);
-```
+No Agent or lifecycle-event table exists in Stage 4. Stage 5 must require both the verified tenant GUC
+and a current-user active membership for every Agent row, with append-only lifecycle history and
+least-privilege grants. It must not reuse a tenant-GUC-only predicate.
 
-This is not a recursive policy cycle: `tenant_memberships_self_select` references only its own
-`user_id` and a GUC; it does not reference `tenants`. The subquery is therefore subject to the
-self-membership policy, which restricts it to the current principal's rows.
-
-The `agents` table requires both the verified tenant context and a current principal membership in
-that tenant. A tenant GUC alone is intentionally insufficient:
-
-```sql
-ALTER TABLE agents ENABLE ROW LEVEL SECURITY;
-ALTER TABLE agents FORCE ROW LEVEL SECURITY;
-
-CREATE POLICY agents_tenant_membership_isolation
-ON agents
-FOR ALL
-TO eaos_app
-USING (
-  tenant_id = NULLIF(current_setting('eaos.tenant_id', true), '')::uuid
-  AND EXISTS (
-    SELECT 1
-    FROM tenant_memberships tm
-    WHERE tm.tenant_id = agents.tenant_id
-      AND tm.user_id = NULLIF(current_setting('eaos.user_id', true), '')::uuid
-  )
-)
-WITH CHECK (
-  tenant_id = NULLIF(current_setting('eaos.tenant_id', true), '')::uuid
-  AND EXISTS (
-    SELECT 1
-    FROM tenant_memberships tm
-    WHERE tm.tenant_id = agents.tenant_id
-      AND tm.user_id = NULLIF(current_setting('eaos.user_id', true), '')::uuid
-  )
-);
-```
-
-`agent_lifecycle_events` uses the same tenant+membership predicate for SELECT/INSERT and is
-append-only through database grants. It does not permit UPDATE or DELETE.
-
-No `current_setting` call uses a missing-settings fallback that permits access. When a GUC is absent,
-`current_setting(..., true)` returns `NULL`; the comparison is not true; reads return no rows and writes
-fail the `WITH CHECK`. Missing user context, missing tenant context, and a mismatched user/tenant pair
-therefore all default to deny for agents, even if only the tenant GUC is supplied.
+Any future Agent policy must preserve the documented GUC trust-boundary limitation: a compromised
+runtime role can set custom GUCs, so RLS is defense-in-depth rather than absolute isolation.
 
 `users` remains without RLS because it is a global identity directory, not a tenant-owned resource. It
-is never exposed through a list/lookup API; the app role receives `SELECT` only for authentication and
-display joins. There is no user directory management API in Phase 1-B. This residual risk must be
-documented rather than described as tenant-isolated.
+is never exposed through a list/lookup API; the app role receives only the approved identity columns.
+There is no user-directory management API in Phase 1-B. This residual risk is documented rather than
+described as tenant-isolated.
 
 ### Default deny and disabled routes
 
@@ -281,7 +229,7 @@ only the migration role:
 13. `/me` returns only the current user's memberships and tenant names.
 14. No ordinary API route lists users, exposes another user's email, exposes OIDC issuer/subject, or
     returns raw token claims.
-15. The application API performs role checks for Viewer/Developer/Admin/Owner operations after
+15. The application API performs RBAC checks for Owner/Admin/Operator/Auditor/Viewer operations after
     membership verification.
 16. An application-role session that deliberately sets a consistent foreign `(user, tenant)` pair can
     access that tenant's rows; this confirms the documented GUC trust boundary and must be reported as

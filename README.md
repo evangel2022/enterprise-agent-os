@@ -16,25 +16,37 @@ Screenshots captured from the running application: [Agents](docs/screenshots/age
 
 ## Current status
 
-| Area                            | Status                  | Notes                                                                              |
-| ------------------------------- | ----------------------- | ---------------------------------------------------------------------------------- |
-| Console shell and design system | Implemented             | Responsive macOS-inspired light interface, Radix/shadcn primitives                 |
-| Overview                        | Implemented             | Live readiness, seed-inventory statistics, Recharts distribution                   |
-| Agents                          | Implemented (read-only) | Search, filters, URL state, empty/error/loading states                             |
-| Agent Detail                    | Implemented (read-only) | API-backed record, declared tools, copy ID, tabs                                   |
-| Settings                        | Partially implemented   | Local UI preferences and live API connection facts                                 |
-| Tools & MCP                     | Not implemented         | Explicit placeholder; no fabricated catalog                                        |
-| Policies                        | Not implemented         | OPA runs as infrastructure only                                                    |
-| Runs & Traces                   | Not implemented         | No runtime or trace store exists                                                   |
-| Approvals                       | Not implemented         | No approval engine exists                                                          |
-| Audit                           | Not implemented         | No audit evidence chain exists                                                     |
-| Authentication                  | Implemented (backend)   | OIDC bearer validation, IdentityRepository, protected `/me`; Console login pending |
-| PostgreSQL tenancy schema       | Implemented             | `tenants`, `users`, `tenant_memberships`; RLS policy reserved                      |
-| Docker local stack              | Implemented             | PostgreSQL 16, Redis 7.4, OPA 1.22.0                                               |
+| Area                            | Status                | Notes                                                                               |
+| ------------------------------- | --------------------- | ----------------------------------------------------------------------------------- |
+| Console shell and design system | Implemented           | Responsive macOS-inspired light interface, Radix/shadcn primitives                  |
+| Overview                        | Implemented (Console) | Live readiness, seed-inventory statistics; backend Registry API is persistent       |
+| Agents                          | Console seed UI       | Search, filters, URL state, empty/error/loading; persistent API integration pending |
+| Agent Detail                    | Console seed UI       | API-backed seed record, declared tools, copy ID, tabs; persistent detail pending    |
+| Settings                        | Partially implemented | Local UI preferences and live API connection facts                                  |
+| Tools & MCP                     | Not implemented       | Explicit placeholder; no fabricated catalog                                         |
+| Policies                        | Not implemented       | OPA runs as infrastructure only                                                     |
+| Runs & Traces                   | Not implemented       | No runtime or trace store exists                                                    |
+| Approvals                       | Not implemented       | No approval engine exists                                                           |
+| Audit                           | Not implemented       | No audit evidence chain exists                                                      |
+| Authentication                  | Implemented (backend) | OIDC bearer validation, IdentityRepository, protected `/me`; Console login pending  |
+| PostgreSQL tenancy schema       | Implemented           | `tenants`, `users`, `tenant_memberships`; membership/tenant RLS implemented         |
+| Agent Registry schema           | Implemented (API)     | `agents`, `agent_events`, RLS/grants, Repository/Service, REST API                  |
+| Docker local stack              | Implemented           | PostgreSQL 16, Redis 7.4, OPA 1.22.0                                                |
 
-The Console labels the six agent records as a **read-only Phase 1-A seed inventory**. They are
-version-controlled reference data served by the actual FastAPI API; they are not generated in the
-browser, are not persisted in PostgreSQL, and are not presented as running agents.
+The `/api/v1/agents` routes now read and write the tenant-scoped PostgreSQL registry. The six
+Phase 1-A illustrative records are no longer served by the API; Console integration remains future
+work.
+
+**Stage 5.5 closure:** the original backend seed-removal task is complete (backend seed files,
+catalog service, route fallback, seed response fields, and seed-only tests are gone). **Stage 5.6:**
+the API is verified with real Keycloak-signed JWTs and the real `eaos_app` role (174/174 checks).
+**Stage 5.7:** the API contract, Keycloak development path, PowerShell examples, and disposable smoke
+test are documented and executable. **Stage 6.0:** self-scoped tenant discovery
+(`GET /api/v1/me/tenants`) is implemented and verified; API runtime config/process-environment and
+migration-owner separation are implemented. **Host Windows identity/ACL isolation remains pending**;
+the API process is not yet proven unable to read the host `.env`. The Console still uses its old seed UI
+and has no OIDC or tenant context; Console seed cleanup and persistent Registry integration belong to
+Stage 6/7.1 and are not claimed complete.
 
 ## Architecture at a glance
 
@@ -60,7 +72,7 @@ and the ADRs.
 ### Prerequisites
 
 - Node.js **22.12+** and pnpm **12.9.1** (`corepack enable`)
-- Python **3.12** and [uv](https://docs.astral.sh/uv/) **0.12.3**
+- Python **3.13** and [uv](https://docs.astral.sh/uv/) **0.12.3**
 - Docker Desktop with Docker Compose v2 (for PostgreSQL, Redis, OPA and E2E)
 
 ### 1. Bootstrap once
@@ -71,7 +83,7 @@ pwsh -NoProfile -File scripts/bootstrap.ps1
 ```
 
 The bootstrap creates an untracked `.env` with random local database, application-role, and Keycloak
-secrets, installs the pnpm workspace from the frozen lockfile, and syncs the Python 3.12 environment
+secrets, installs the pnpm workspace from the frozen lockfile, and syncs the Python 3.13 environment
 from `backend/uv.lock`. Existing `.env` values are preserved and only missing keys are added.
 
 ### 2. Run the two development processes
@@ -102,12 +114,16 @@ pnpm --filter @eaos/console dev
 ### Optional full container stack
 
 ```powershell
-pwsh -NoProfile -File scripts/migrate.ps1
+docker compose --profile migration run --rm migrate
 docker compose --profile app up -d --build
 ```
 
 Open **http://127.0.0.1:5173**. Nginx serves the built Console and proxies `/api/` to the API
-container. The API container starts Uvicorn only; migrations are an explicit bootstrap-role step.
+container. The API container starts Uvicorn only; migrations are an explicit bootstrap-role step using
+the separate `migrate` service. Stage 6.0 separates `AppSettings` from `MigrationSettings`: `AppSettings`
+reads process environment only; host launcher scripts pass an explicit allowlist. The API container
+receives only `APP_DB_PASSWORD`; it does not contain `.env` or `POSTGRES_PASSWORD`. Host Windows
+identity/ACL isolation is still an administrator-gated item.
 Stage 1/2 runtime configuration uses the least-privilege app role for API traffic. The API container
 also uses the configured OIDC issuer/audience/JWKS settings; browser-visible issuer values stay
 `localhost`, while `OIDC_CONTAINER_JWKS_URL` can use Compose DNS (`keycloak:8080`).
@@ -131,17 +147,28 @@ Stage 3 backend integration can be checked with:
 pwsh -NoProfile -File scripts/verify-oidc-api.ps1 -EnvFile .env
 ```
 
+For the complete Keycloak test-realm setup, token flow, local tenant/membership provisioning, examples,
+and the Stage 5.7 Smoke Test, see [docs/KEYCLOAK-DEVELOPMENT.md](docs/KEYCLOAK-DEVELOPMENT.md).
+
 ## API
 
 Base path: `/api/v1`
 
-| Method | Path                 | Purpose                                                     |
-| ------ | -------------------- | ----------------------------------------------------------- |
-| `GET`  | `/health`            | Process liveness only; never claims dependency health       |
-| `GET`  | `/health/ready`      | Real PostgreSQL, Redis, and OPA probes; `503` when degraded |
-| `GET`  | `/me`                | Authenticated minimal local principal; no email/OIDC claims |
-| `GET`  | `/agents`            | Protected read-only seed inventory                          |
-| `GET`  | `/agents/{agent_id}` | Protected read-only seed record                             |
+| Method  | Path                          | Purpose                                                     |
+| ------- | ----------------------------- | ----------------------------------------------------------- |
+| `GET`   | `/health`                     | Process liveness only; never claims dependency health       |
+| `GET`   | `/health/ready`               | Real PostgreSQL, Redis, and OPA probes; `503` when degraded |
+| `GET`   | `/me`                         | Authenticated minimal local principal; no email/OIDC claims |
+| `GET`   | `/me/tenants`                 | Active tenant memberships for the current user              |
+| `GET`   | `/agents`                     | Tenant-scoped persisted Agent list                          |
+| `POST`  | `/agents`                     | Create a draft Agent                                        |
+| `GET`   | `/agents/{agent_id}`          | Persisted Agent detail                                      |
+| `PATCH` | `/agents/{agent_id}`          | Update metadata/configuration with If-Match                 |
+| `POST`  | `/agents/{agent_id}/activate` | Activate with If-Match                                      |
+| `POST`  | `/agents/{agent_id}/disable`  | Disable with If-Match                                       |
+| `POST`  | `/agents/{agent_id}/archive`  | Archive with reason and If-Match                            |
+| `POST`  | `/agents/{agent_id}/restore`  | Restore with reason and If-Match                            |
+| `GET`   | `/agents/{agent_id}/events`   | Audit event history; requires `audit:read`                  |
 
 All routes except `/health` and `/health/ready` require a valid OIDC bearer token. Missing/invalid
 tokens return `401` with an OAuth2 bearer challenge; a valid token without an active local user
@@ -190,7 +217,13 @@ No pass record in this repository is invented.
   `127.0.0.1` in Compose.
 - API error responses do not include validation input, database errors, token material, or stack traces.
 - `eaos_app` remains least-privileged; users access is limited to the four approved identity columns.
-- PostgreSQL RLS remains deferred to the tenant/RLS stage; the application role is not a superuser.
+- The API defaults to `APP_DB_USER=eaos_app` and refuses startup unless a live catalog check confirms
+  a non-superuser, non-BYPASSRLS, non-owner runtime role with the approved grants.
+- Membership and tenant RLS, a request-scoped Tenant Context/UoW, and centralized RBAC runtime are
+  implemented. The tenant-scoped Agent Registry API is exposed and was verified with real
+  Keycloak-signed JWTs and the `eaos_app` role in Stage 5.6.
+- The Agent Registry has no physical-delete/purge route. Archiving is the explicit `archive`
+  operation; archived slugs remain reserved within their tenant.
 
 ## Technology baseline
 
@@ -198,7 +231,7 @@ Frontend: React 19.2.4, TypeScript 5.9.3, Vite 8.0.0, Tailwind CSS 4.2.1, shadcn
 primitives, React Router 7.13.1, TanStack Query 5.106.0, Zustand 5.0.16, Recharts 3.8.1, React Hook
 Form 7.91.0, Zod 4.6.7, Vitest 4.1.2, Playwright 1.64.1.
 
-Backend: Python 3.12, FastAPI 0.116.1, Pydantic 2.11.7, SQLAlchemy 2.0.41, asyncpg 0.30.0, Alembic
+Backend: Python 3.13, FastAPI 0.116.1, Pydantic 2.11.7, SQLAlchemy 2.0.41, asyncpg 0.30.0, Alembic
 1.16.4, redis-py 6.2.0, httpx 0.28.1, pytest 8.4.1, Ruff 0.12.4.
 
 All application dependencies are locked (`pnpm-lock.yaml`, `backend/uv.lock`). The compatibility

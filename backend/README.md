@@ -1,6 +1,6 @@
-# Backend — Enterprise Agent OS Phase 1-B Stage 3
+# Backend — Enterprise Agent OS Phase 1-B Stage 6.0
 
-FastAPI 0.116, Python 3.12, Pydantic 2, async SQLAlchemy 2.0, Alembic, PostgreSQL 16, PyJWT, pytest.
+FastAPI 0.116, Python 3.13, Pydantic 2, async SQLAlchemy 2.0, Alembic, PostgreSQL 16, PyJWT, pytest.
 
 ## Run
 
@@ -25,25 +25,39 @@ uv run --directory backend pytest
 - `GET /api/v1/health` — liveness only.
 - `GET /api/v1/health/ready` — real PostgreSQL, Redis, OPA dependency checks.
 - `GET /api/v1/me` — authenticated minimal local principal.
-- `GET /api/v1/agents` — protected read-only Phase 1-A seed inventory.
-- `GET /api/v1/agents/{id}` — protected one seed record.
+- `GET /api/v1/me/tenants` — active tenant memberships for the current user; no `X-Tenant-ID`.
+- `GET /api/v1/agents` — tenant-scoped persisted Agent list.
+- `POST /api/v1/agents` — create a draft Agent.
+- `GET /api/v1/agents/{id}` — Agent detail with ETag.
+- `PATCH /api/v1/agents/{id}` — update metadata/config with `If-Match`.
+- `POST /api/v1/agents/{id}/activate|disable|archive|restore` — lifecycle with `If-Match`.
+- `GET /api/v1/agents/{id}/events` — append-only event history; `audit:read`.
 
 All responses follow the envelope in `app/schemas/common.py`. All routes except health require a valid
 OIDC bearer token. Current-user responses contain no email, OIDC issuer/subject, or raw claims.
+
+`AppSettings` reads process environment only and has no migration-owner credential. `MigrationSettings`
+is Alembic-only. The API image does not contain `.env`; a separate Compose `migrate` service owns the
+migration credential. Host launchers use `scripts/lib/run-api-allowlisted.ps1` and an explicit
+environment allowlist; this is not a substitute for a dedicated Windows API identity/ACL.
 
 ## Structure
 
 ```text
 app/api/            FastAPI routes, public/protected routers and DI dependencies
-app/core/           settings, database, errors, middleware, JWT validation, security dependencies
+app/core/           settings, database, errors, middleware, JWT, UoW, tenant context, RBAC, startup guard
 app/domain/         SQLAlchemy tenancy models
 app/repositories/   repository protocols, SQLAlchemy implementations, identity projection
-app/services/       health probes, seed catalog, tenancy rules
-app/schemas/        API, identity and seed Pydantic schemas
-app/data/           version-controlled read-only agent seed manifest
-migrations/         Alembic config, 0001 tenancy, 0002 identity columns, 0003 pair constraint
-tests/              pytest suite, JWT/JWKS and identity security tests
+app/services/       Agent business service, health probes, tenancy rules, membership resolver
+app/schemas/        Agent API, identity/health Pydantic schemas
+migrations/         Alembic config, 0001 tenancy, 0002/0003 OIDC, 0004 lifecycle, 0005 RLS/grants, 0006/0007 Agent
+tests/              pytest suite, JWT/JWKS, identity, UoW/context, RBAC, Agent and cross-tenant tests
 ```
 
-The agent inventory is intentionally not stored in PostgreSQL in Phase 1-A. See
-`docs/ADR/0004-read-only-seed-inventory.md`. Do not add unauthenticated tenant-scoped endpoints.
+The Agent registry is PostgreSQL-backed. The Phase 1-A seed API and seed files were removed; Console
+integration remains future work. Stage 5.5 closes the original backend seed-removal task; Stage 5.6
+verifies the API with real Keycloak-signed JWTs and `eaos_app` (174/174 checks); Stage 5.7 documents the
+contract and provides executable examples plus a repeatable smoke test; Stage 6.0 adds self-scoped
+tenant discovery and separates API runtime settings from migration-owner settings. Console seed-UI
+cleanup remains Stage 6/7.1. See `docs/AGENT-REGISTRY-API.md`, `docs/KEYCLOAK-DEVELOPMENT.md`, and
+`docs/ADR/0014-runtime-credential-separation.md`.

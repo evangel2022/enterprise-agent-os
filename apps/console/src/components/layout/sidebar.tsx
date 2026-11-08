@@ -124,7 +124,7 @@ function SidebarBody({ collapsed = false, onNavigate }: SidebarProps) {
           </div>
           {!collapsed ? (
             <p className="mt-2 text-[10px] leading-4 text-ink-subtle">
-              Read-only inventory. Authentication ships in Phase 1-B.
+              OIDC session · Keycloak test realm
             </p>
           ) : null}
         </div>

@@ -7,7 +7,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError
-from app.core.tenancy import resolve_tenant_context
+from app.core.tenancy import parse_tenant_selection
 from app.domain.models import (
     Base,
     MembershipRole,
@@ -24,7 +24,14 @@ from app.services.tenancy import TenancyService, TenantAccessDeniedError
 
 
 def test_metadata_contains_only_phase_1a_tenancy_tables() -> None:
-    assert set(Base.metadata.tables) == {"tenants", "users", "tenant_memberships"}
+    assert set(Base.metadata.tables) == {
+        "tenants",
+        "users",
+        "tenant_memberships",
+        "agents",
+        "agent_events",
+        "execution_runs",
+    }
 
 
 async def _create_tenant_and_user(session: AsyncSession) -> tuple[Tenant, User]:
@@ -71,7 +78,7 @@ async def test_membership_is_unique_per_tenant_and_user(sqlite_session: AsyncSes
     tenant, user = await _create_tenant_and_user(sqlite_session)
     memberships = SqlAlchemyMembershipRepository(sqlite_session)
     await memberships.add(
-        TenantMembership(tenant_id=tenant.id, user_id=user.id, role=MembershipRole.MEMBER)
+        TenantMembership(tenant_id=tenant.id, user_id=user.id, role=MembershipRole.OPERATOR)
     )
     await sqlite_session.commit()
 
@@ -95,17 +102,16 @@ async def test_tenancy_service_enforces_membership(sqlite_session: AsyncSession)
     assert membership.tenant_id == tenant.id
 
 
-async def test_tenant_context_requires_a_valid_uuid() -> None:
+async def test_tenant_selection_requires_a_valid_uuid() -> None:
     tenant_id = uuid.uuid4()
 
-    context = await resolve_tenant_context(str(tenant_id))
-    assert context.tenant_id == tenant_id
+    assert parse_tenant_selection(str(tenant_id)) == tenant_id
 
     with pytest.raises(AppError) as missing:
-        await resolve_tenant_context(None)
+        parse_tenant_selection(None)
     assert missing.value.status_code == 400
-    assert missing.value.code == "tenant_context_required"
+    assert missing.value.code == "tenant_selection_required"
 
     with pytest.raises(AppError) as invalid:
-        await resolve_tenant_context("not-a-uuid")
-    assert invalid.value.code == "invalid_tenant_context"
+        parse_tenant_selection("not-a-uuid")
+    assert invalid.value.code == "invalid_tenant_selection"

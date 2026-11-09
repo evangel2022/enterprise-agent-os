@@ -40,5 +40,12 @@ def test_openapi_contains_persistent_agent_routes() -> None:
     assert expected <= set(paths)
     assert "post" in paths["/api/v1/agents"]
     assert "patch" in paths["/api/v1/agents/{agent_id}"]
+    execute_operation = paths["/api/v1/agents/{agent_id}/execute"]["post"]
+    execute_headers = {
+        parameter.get("name")
+        for parameter in execute_operation.get("parameters", [])
+        if parameter.get("in") == "header"
+    }
+    assert "Idempotency-Key" in execute_headers
     assert "post" in paths["/api/v1/agents/{agent_id}/execute"]
     assert "get" in paths["/api/v1/agents/{agent_id}/runs"]

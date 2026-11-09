@@ -89,6 +89,7 @@ app.add_middleware(
         "X-Request-ID",
         "X-Tenant-ID",
         "If-Match",
+        "Idempotency-Key",
     ],
     expose_headers=["X-Request-ID", "ETag"],
 )

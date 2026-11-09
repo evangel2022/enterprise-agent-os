@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Path, Query, Request, Response
+from fastapi import APIRouter, Depends, Header, Path, Query, Request, Response
 
 from app.api.deps import require_permission
 from app.api.pagination import decode_run_cursor, encode_run_cursor
@@ -12,7 +12,6 @@ from app.core.rbac import Permission
 from app.core.responses import get_request_id, response_meta
 from app.core.tenancy import TenantContext
 from app.core.uow import RequestUnitOfWork, get_request_uow
-from app.domain.models import AgentStatus
 from app.repositories.execution_run_repository import ExecutionRunRepository
 from app.schemas.common import ApiEnvelope, ErrorEnvelope
 from app.schemas.execution_runs import (
@@ -21,7 +20,13 @@ from app.schemas.execution_runs import (
     ExecutionRunResponse,
 )
 from app.services.agent_service import AgentService
-from app.services.execution_service import ExecutionService
+from app.services.execution_service import (
+    AgentNotActiveError,
+    DispatchRejectedError,
+    ExecutionService,
+    IdempotencyConflictError,
+    InvalidTransitionError,
+)
 
 router = APIRouter(prefix="/agents", tags=["execution"])
 
@@ -64,22 +69,56 @@ async def execute_agent(
     context: Annotated[TenantContext, Depends(require_permission(Permission.AGENT_EXECUTE))],
     agent_id: Annotated[UUID, Path()],
     payload: ExecutionRunRequest,
+    idempotency_key: Annotated[
+        str | None,
+        Header(alias="Idempotency-Key", max_length=128),
+    ] = None,
 ) -> ApiEnvelope[ExecutionRunResponse]:
-    agent = await _agent_service(request, uow, context).get_agent(agent_id)
-    if agent.status is not AgentStatus.ACTIVE:
+    key = idempotency_key.strip() if idempotency_key is not None else None
+    if key == "":
         raise AppError(
-            status_code=409,
-            code="agent_not_active",
-            message="Only an active Agent can be executed.",
+            status_code=400,
+            code="invalid_idempotency_key",
+            message="Idempotency-Key must not be empty.",
         )
 
+    agent = await _agent_service(request, uow, context).get_agent(agent_id)
     service = ExecutionService(
         request.app.state.session_factory,
         context,
         get_request_id(request),
         settings=request.app.state.settings,
     )
-    run = await service.execute(agent=agent, input_payload=payload.input)
+    try:
+        run = await service.execute(
+            agent=agent,
+            input_payload=payload.input,
+            idempotency_key=key,
+        )
+    except AgentNotActiveError as exc:
+        raise AppError(
+            status_code=409,
+            code="agent_not_active",
+            message=str(exc),
+        ) from exc
+    except IdempotencyConflictError as exc:
+        raise AppError(
+            status_code=409,
+            code="idempotency_key_conflict",
+            message=str(exc),
+        ) from exc
+    except DispatchRejectedError as exc:
+        raise AppError(
+            status_code=409,
+            code="execution_not_dispatchable",
+            message=str(exc),
+        ) from exc
+    except InvalidTransitionError as exc:
+        raise AppError(
+            status_code=409,
+            code="execution_state_conflict",
+            message=str(exc),
+        ) from exc
     response.status_code = 200
     return ApiEnvelope[ExecutionRunResponse](
         data=ExecutionRunResponse.from_run(run),

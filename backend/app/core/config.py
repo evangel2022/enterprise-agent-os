@@ -274,9 +274,53 @@ class MigrationSettings(BaseModel):
         )
 
 
+class RecoverySettings(BaseSettings):
+    """Worker-only recovery database identity.
+
+    This deliberately has its own environment prefix and no API fallback. A
+    missing password or non-worker identity fails closed.
+    """
+
+    model_config = SettingsConfigDict(
+        env_prefix="RECOVERY_",
+        env_file=None,
+        case_sensitive=False,
+        extra="ignore",
+    )
+
+    postgres_host: str = "127.0.0.1"
+    postgres_port: int = Field(default=5432, ge=1, le=65535)
+    postgres_db: str = "enterprise_agent_os"
+    db_user: str = "eaos_recovery"
+    db_password: SecretStr | None = None
+    interval_seconds: int = Field(default=60, ge=5, le=3600)
+
+    @model_validator(mode="after")
+    def validate_worker_identity(self) -> RecoverySettings:
+        if self.db_user != "eaos_recovery":
+            raise ValueError("RECOVERY_DB_USER must be exactly eaos_recovery")
+        if self.db_password is None or not self.db_password.get_secret_value():
+            raise ValueError("RECOVERY_DB_PASSWORD is required for the recovery worker")
+        return self
+
+    @property
+    def database_url(self) -> str:
+        password = quote_plus(self.db_password.get_secret_value())
+        user = quote_plus(self.db_user)
+        return (
+            f"postgresql+asyncpg://{user}:{password}"
+            f"@{self.postgres_host}:{self.postgres_port}/{self.postgres_db}"
+        )
+
+
 @lru_cache
 def get_app_settings() -> AppSettings:
     return AppSettings()
+
+
+def get_recovery_settings() -> RecoverySettings:
+    """Load the dedicated worker identity; never fall back to API settings."""
+    return RecoverySettings()
 
 
 def _read_migration_env_file(env_file: Path) -> dict[str, str]:

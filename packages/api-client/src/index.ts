@@ -6,7 +6,9 @@ export type {
   AgentUpdateInput,
   ApiClient,
   ApiClientOptions,
+  ExecutionRequestOptions,
   RequestOptions,
+  RunQuery,
 } from "./client";
 export type {
   Agent,
@@ -22,6 +24,11 @@ export type {
   ExecutionRunListData,
   ExecutionStatus,
   LivenessData,
+  OperationsAgentSummary,
+  OperationsRunSummary,
+  OperationsSummary,
+  OperationsSummaryWindow,
+  OperationsTrendBucket,
   ReadinessData,
   ResponseMeta,
   RiskLevel,

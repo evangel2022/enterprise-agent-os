@@ -4,6 +4,7 @@ import type { ReactElement, ReactNode } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { TooltipProvider } from "@eaos/ui";
 
+import type { TenantMembershipSummary } from "@eaos/api-client";
 import { TenantContextProvider } from "../tenants/tenant-context";
 
 export const TEST_TENANT_ID = "11111111-1111-1111-1111-111111111111";
@@ -26,19 +27,25 @@ export function createTestQueryClient(): QueryClient {
 interface WrapperOptions extends Omit<RenderOptions, "wrapper"> {
   route?: string;
   queryClient?: QueryClient;
+  tenant?: TenantMembershipSummary;
 }
 
 export function renderWithProviders(
   ui: ReactElement,
-  { route = "/", queryClient = createTestQueryClient(), ...options }: WrapperOptions = {},
+  {
+    route = "/",
+    queryClient = createTestQueryClient(),
+    tenant = TEST_TENANT,
+    ...options
+  }: WrapperOptions = {},
 ) {
   function Wrapper({ children }: { children: ReactNode }) {
     return (
       <QueryClientProvider client={queryClient}>
         <TenantContextProvider
           value={{
-            tenant: TEST_TENANT,
-            tenants: [TEST_TENANT],
+            tenant,
+            tenants: [tenant],
             selectTenant: () => undefined,
           }}
         >

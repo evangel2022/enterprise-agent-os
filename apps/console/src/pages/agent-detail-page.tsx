@@ -15,7 +15,7 @@ import {
   Shield,
   Terminal,
 } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation, useParams } from "react-router-dom";
 
 import { ApiError, type ExecutionRun } from "@eaos/api-client";
@@ -26,6 +26,7 @@ import {
   CardContent,
   CardHeader,
   CardTitle,
+  ConfirmDialog,
   EmptyState,
   ErrorState,
   Label,
@@ -42,10 +43,17 @@ import {
   cn,
 } from "@eaos/ui";
 
+import { usePermissions } from "../auth/permissions";
 import { AgentEditForm } from "../components/agents/agent-edit-form";
 import { AgentStatusBadge, RiskBadge } from "../components/agents/agent-badges";
 import { AgentReasonForm } from "../components/agents/agent-reason-form";
+import { RunDetailCard } from "../components/runs/run-detail-card";
 import { agentTypeLabel } from "../features/agents/presentation";
+import { fetchFreshUnknownOutcomeCheck } from "../features/runs/preflight";
+import {
+  createExecutionCommand,
+  type ExecutionCommand,
+} from "../features/runs/presentation";
 import { useDocumentTitle } from "../hooks/use-document-title";
 import { formatDate } from "../lib/format";
 import { presentError } from "../lib/errors";
@@ -54,8 +62,10 @@ import {
   useAgentLifecycleMutation,
   useAgentQuery,
   useAgentRunsQuery,
+  useApiClient,
   useExecuteAgentMutation,
 } from "../lib/queries";
+import { useTenantContext } from "../tenants/tenant-context";
 
 function CopyIdButton({ agentId }: { agentId: string }) {
   const [status, setStatus] = useState<"idle" | "copied" | "error">("idle");
@@ -102,72 +112,11 @@ function runtimeValue(value: unknown): string {
 }
 
 function RunResultCard({ run }: { run: ExecutionRun }) {
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Run result</CardTitle>
-        <p className="mt-1 break-all font-mono text-[11px] text-ink-subtle">{run.id}</p>
-      </CardHeader>
-      <CardContent className="space-y-4 pt-4">
-        <div className="flex flex-wrap items-center gap-2">
-          <StatusBadge
-            label={run.status}
-            tone={
-              run.status === "succeeded"
-                ? "success"
-                : run.status === "failed"
-                  ? "danger"
-                  : "neutral"
-            }
-          />
-          <span className="text-[11px] text-ink-subtle">revision {run.agent_revision}</span>
-          <span className="text-[11px] text-ink-subtle">
-            {new Date(run.created_at).toLocaleString()}
-          </span>
-        </div>
-        <div className="grid gap-2 text-[11px] text-ink-muted sm:grid-cols-2">
-          <span>actor {run.actor_user_id}</span>
-          <span>trace {run.trace_id}</span>
-          <span>request {run.request_id}</span>
-          <span>
-            {run.completed_at
-              ? `completed ${new Date(run.completed_at).toLocaleString()}`
-              : "not completed"}
-          </span>
-          <span>provider {run.provider ?? "unknown"}</span>
-          <span>model {run.model ?? "unknown"}</span>
-          <span>
-            tokens{" "}
-            {run.total_tokens === null || run.total_tokens === undefined
-              ? "not reported"
-              : `${run.total_tokens} (${run.prompt_tokens ?? "?"} prompt / ${run.completion_tokens ?? "?"} completion)`}
-          </span>
-          <span>
-            latency{" "}
-            {run.latency_ms === null || run.latency_ms === undefined
-              ? "not reported"
-              : `${run.latency_ms} ms`}
-          </span>
-        </div>
-        <div>
-          <p className="text-[10px] font-semibold uppercase tracking-[0.07em] text-ink-subtle">
-            Input
-          </p>
-          <pre className="mt-1 overflow-x-auto rounded-[10px] border border-line bg-[#fbfbfc] px-3 py-2 font-mono text-[11px] leading-5 text-ink-muted">
-            {JSON.stringify(run.input, null, 2)}
-          </pre>
-        </div>
-        <div>
-          <p className="text-[10px] font-semibold uppercase tracking-[0.07em] text-ink-subtle">
-            {run.error ? "Error" : "Output"}
-          </p>
-          <pre className="mt-1 overflow-x-auto rounded-[10px] border border-line bg-[#fbfbfc] px-3 py-2 font-mono text-[11px] leading-5 text-ink-muted">
-            {JSON.stringify(run.error ?? run.output, null, 2)}
-          </pre>
-        </div>
-      </CardContent>
-    </Card>
-  );
+  return <RunDetailCard run={run} />;
+}
+
+function UserId({ value }: { value: string }) {
+  return <code className="break-all font-mono text-[11px] text-ink-muted">{value}</code>;
 }
 
 function DetailField({ label, children }: { label: string; children: ReactNode }) {
@@ -183,9 +132,19 @@ function DetailField({ label, children }: { label: string; children: ReactNode }
 
 export function AgentDetailPage() {
   const { agentId } = useParams<{ agentId: string }>();
+  const tenantId = useTenantContext()?.tenant.tenant_id;
+  return <AgentDetailContent key={`${tenantId ?? "no-tenant"}:${agentId ?? "unknown"}`} />;
+}
+
+function AgentDetailContent() {
+  const { agentId } = useParams<{ agentId: string }>();
   const location = useLocation();
+  const tenantId = useTenantContext()?.tenant.tenant_id;
+  const permissions = usePermissions();
+  const canReadEvents = permissions.has("audit:read");
+  const api = useApiClient();
   const query = useAgentQuery(agentId);
-  const eventsQuery = useAgentEventsQuery(agentId);
+  const eventsQuery = useAgentEventsQuery(agentId, { enabled: canReadEvents });
   const runsQuery = useAgentRunsQuery(agentId);
   const lifecycle = useAgentLifecycleMutation();
   const execute = useExecuteAgentMutation();
@@ -198,19 +157,52 @@ export function AgentDetailPage() {
   );
   const [executionInputError, setExecutionInputError] = useState<string | undefined>(undefined);
   const [selectedRun, setSelectedRun] = useState<ExecutionRun | undefined>(undefined);
+  const [pendingRiskExecution, setPendingRiskExecution] = useState<
+    ExecutionCommand | undefined
+  >(undefined);
+  const [preflightChecking, setPreflightChecking] = useState(false);
+  const preflightInFlight = useRef(false);
+  const preflightController = useRef<AbortController | null>(null);
   const agent = query.data;
   useDocumentTitle(agent?.name ?? "Agent detail");
   const error = query.isError ? presentError(query.error) : undefined;
   const lifecycleError = lifecycle.isError ? presentError(lifecycle.error) : undefined;
   const isNotFound = query.error instanceof ApiError && query.error.status === 404;
   const created = Boolean((location.state as { created?: boolean } | null | undefined)?.created);
-  const canActivate = agent?.status === "draft" || agent?.status === "disabled";
-  const canDisable = agent?.status === "draft" || agent?.status === "active";
-  const canEdit = Boolean(agent) && agent?.status !== "archived";
+  const [showCreatedNotice, setShowCreatedNotice] = useState(created);
+  const canActivate =
+    (agent?.status === "draft" || agent?.status === "disabled") &&
+    permissions.has("agent:activate");
+  const canDisable =
+    (agent?.status === "draft" || agent?.status === "active") &&
+    permissions.has("agent:disable");
+  const canEdit =
+    Boolean(agent) && agent?.status !== "archived" && permissions.has("agent:update");
   const canArchive =
-    agent?.status === "draft" || agent?.status === "active" || agent?.status === "disabled";
-  const canRestore = agent?.status === "archived";
-  const canExecute = agent?.status === "active";
+    (agent?.status === "draft" || agent?.status === "active" || agent?.status === "disabled") &&
+    permissions.has("agent:archive");
+  const canRestore = agent?.status === "archived" && permissions.has("agent:restore");
+  const canExecute = agent?.status === "active" && permissions.has("agent:execute");
+  const managementPermissions = [
+    "agent:update",
+    "agent:activate",
+    "agent:disable",
+    "agent:archive",
+    "agent:restore",
+    "agent:execute",
+  ] as const;
+  const hasManagementPermission = managementPermissions.some((permission) =>
+    permissions.has(permission),
+  );
+
+  useEffect(() => {
+    return () => {
+      preflightController.current?.abort();
+      preflightController.current = null;
+      preflightInFlight.current = false;
+    };
+  }, [agentId, tenantId]);
+
   const completedAction = lifecycle.data ? lifecycle.variables?.action : undefined;
   const events = eventsQuery.data?.items ?? [];
   const runs = runsQuery.data?.items ?? [];
@@ -226,24 +218,105 @@ export function AgentDetailPage() {
     void query.refetch();
   };
 
-  const runExecution = () => {
+  const transitionLifecycle = (action: "activate" | "disable") => {
     if (!agent) {
       return;
     }
-    setExecutionInputError(undefined);
-    if (!executionInput.trim()) {
-      setExecutionInputError("Enter a message before executing.");
+    setShowCreatedNotice(false);
+    setNotice(undefined);
+    setSelectedRun(undefined);
+    setExecutionOpen(false);
+    execute.reset();
+    lifecycle.reset();
+    lifecycle.mutate({ agent, action });
+  };
+
+  const submitExecution = (command: ExecutionCommand) => {
+    if (!agent) {
       return;
     }
     execute.mutate(
-      { agent, input: { message: executionInput.trim() } },
+      {
+        agent,
+        input: { message: command.input },
+        idempotencyKey: command.idempotencyKey,
+      },
       {
         onSuccess: (run) => {
+          setShowCreatedNotice(false);
+          lifecycle.reset();
           setSelectedRun(run);
           setNotice(`Execution ${run.status}. Run ${run.id} · revision ${run.agent_revision}.`);
         },
       },
     );
+  };
+
+  const runExecution = () => {
+    if (!agent || preflightInFlight.current) {
+      return;
+    }
+    setExecutionInputError(undefined);
+    const input = executionInput.trim();
+    if (!input) {
+      setExecutionInputError("Enter a message before executing.");
+      return;
+    }
+
+    const command = createExecutionCommand(input);
+    const controller = new AbortController();
+    preflightInFlight.current = true;
+    preflightController.current = controller;
+    setPreflightChecking(true);
+
+    void (async () => {
+      try {
+        const result = await fetchFreshUnknownOutcomeCheck(api, agent.id, {
+          signal: controller.signal,
+        });
+        if (controller.signal.aborted) {
+          return;
+        }
+        if (result.status === "incomplete") {
+          setExecutionInputError(
+            "无法确认历史执行状态。为避免重复业务操作，本次执行已阻止。请稍后重试检查。",
+          );
+          return;
+        }
+        if (result.status === "found") {
+          setPendingRiskExecution(command);
+          return;
+        }
+        submitExecution(command);
+      } catch (error) {
+        if (
+          controller.signal.aborted ||
+          (error instanceof DOMException && error.name === "AbortError")
+        ) {
+          return;
+        }
+        setExecutionInputError(
+          "无法确认历史执行状态。为避免重复业务操作，本次执行已阻止。请稍后重试检查。",
+        );
+      } finally {
+        if (!controller.signal.aborted) {
+          preflightInFlight.current = false;
+          setPreflightChecking(false);
+        }
+        if (preflightController.current === controller) {
+          preflightController.current = null;
+        }
+      }
+    })();
+  };
+
+  const confirmRiskExecution = () => {
+    if (!pendingRiskExecution) {
+      return;
+    }
+    const pending = pendingRiskExecution;
+    setPendingRiskExecution(undefined);
+    submitExecution(pending);
   };
 
   const executionError = execute.isError ? presentError(execute.error) : undefined;
@@ -314,6 +387,7 @@ export function AgentDetailPage() {
                 <Button
                   variant="secondary"
                   onClick={() => {
+                    setShowCreatedNotice(false);
                     setNotice(undefined);
                     setReasonAction(null);
                     setEditing(true);
@@ -325,7 +399,7 @@ export function AgentDetailPage() {
               ) : null}
               {canActivate ? (
                 <Button
-                  onClick={() => lifecycle.mutate({ agent, action: "activate" })}
+                  onClick={() => transitionLifecycle("activate")}
                   disabled={lifecycle.isPending}
                 >
                   {lifecycle.isPending && lifecycle.variables?.action === "activate"
@@ -336,7 +410,7 @@ export function AgentDetailPage() {
               {canDisable ? (
                 <Button
                   variant="secondary"
-                  onClick={() => lifecycle.mutate({ agent, action: "disable" })}
+                  onClick={() => transitionLifecycle("disable")}
                   disabled={lifecycle.isPending}
                 >
                   {lifecycle.isPending && lifecycle.variables?.action === "disable"
@@ -349,6 +423,7 @@ export function AgentDetailPage() {
                   variant="secondary"
                   onClick={() => {
                     setEditing(false);
+                    setShowCreatedNotice(false);
                     setNotice(undefined);
                     setReasonAction("archive");
                   }}
@@ -362,6 +437,7 @@ export function AgentDetailPage() {
                   variant="secondary"
                   onClick={() => {
                     setEditing(false);
+                    setShowCreatedNotice(false);
                     setNotice(undefined);
                     setReasonAction("restore");
                   }}
@@ -374,14 +450,16 @@ export function AgentDetailPage() {
               {canExecute ? (
                 <Button
                   onClick={() => {
+                    setShowCreatedNotice(false);
                     setNotice(undefined);
+                    lifecycle.reset();
                     setExecutionOpen(true);
                   }}
                 >
                   <Play aria-hidden="true" />
                   Execute
                 </Button>
-              ) : (
+              ) : permissions.has("agent:execute") ? (
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <span tabIndex={0} className="inline-flex rounded-[10px]">
@@ -393,7 +471,7 @@ export function AgentDetailPage() {
                   </TooltipTrigger>
                   <TooltipContent>Only an active Agent can be executed.</TooltipContent>
                 </Tooltip>
-              )}
+              ) : null}
               <Button
                 variant="ghost"
                 size="icon"
@@ -409,7 +487,7 @@ export function AgentDetailPage() {
       </div>
 
       <div className="mt-5 space-y-5">
-        {created ? (
+        {created && showCreatedNotice ? (
           <div
             role="status"
             className="rounded-[10px] border border-success/25 bg-success-soft px-3.5 py-3 text-[12px] leading-5 text-success"
@@ -434,6 +512,14 @@ export function AgentDetailPage() {
             className="rounded-[10px] border border-success/25 bg-success-soft px-3.5 py-3 text-[12px] leading-5 text-success"
           >
             {notice}
+          </div>
+        ) : null}
+
+        {!hasManagementPermission ? (
+          <div className="rounded-[10px] border border-line bg-[#fafafa] px-3.5 py-3 text-[12px] leading-5 text-ink-muted">
+            <span className="font-medium text-ink">Read-only access.</span> Your tenant role does not
+            include Agent lifecycle or execution permissions
+            {!canReadEvents ? "; lifecycle evidence also requires audit:read." : "."}
           </div>
         ) : null}
 
@@ -473,6 +559,15 @@ export function AgentDetailPage() {
               </p>
             </CardHeader>
             <CardContent className="space-y-3 pt-4">
+              {preflightChecking ? (
+                <div
+                  role="status"
+                  data-testid="unknown-check-checking"
+                  className="rounded-[10px] border border-line bg-[#fbfbfc] px-3 py-2.5 text-[12px] leading-5 text-ink-muted"
+                >
+                  正在检查该 Agent 的历史执行状态…
+                </div>
+              ) : null}
               <Label htmlFor="execution-input">Message</Label>
               <textarea
                 id="execution-input"
@@ -495,9 +590,12 @@ export function AgentDetailPage() {
                 </div>
               ) : null}
               <div className="flex items-center gap-2">
-                <Button onClick={runExecution} disabled={execute.isPending}>
+                <Button
+                  onClick={runExecution}
+                  disabled={execute.isPending || preflightChecking}
+                >
                   <Terminal aria-hidden="true" />
-                  {execute.isPending ? "Executing…" : "Run execution"}
+                  {preflightChecking ? "Checking history…" : execute.isPending ? "Executing…" : "Run execution"}
                 </Button>
                 <Button
                   type="button"
@@ -513,6 +611,31 @@ export function AgentDetailPage() {
             </CardContent>
           </Card>
         ) : null}
+
+        <ConfirmDialog
+          open={pendingRiskExecution !== undefined}
+          onOpenChange={(open) => {
+            if (!open) {
+              setPendingRiskExecution(undefined);
+            }
+          }}
+          title="Previous execution outcome is unknown"
+          description={
+            <span className="space-y-2">
+              <span className="block">
+                A prior Run was interrupted after Provider dispatch. The external system may have
+                received the request, but EAOS could not confirm the outcome.
+              </span>
+              <span className="block">
+                Verify the external system before creating another execution. This action does not
+                retry the previous Run automatically.
+              </span>
+            </span>
+          }
+          confirmLabel="Execute anyway"
+          onConfirm={confirmRiskExecution}
+          destructive
+        />
 
         {selectedRun ? <RunResultCard run={selectedRun} /> : null}
 
@@ -538,7 +661,10 @@ export function AgentDetailPage() {
           <Card className="min-w-0">
             <CardContent className="p-5">
               <Tabs defaultValue="overview">
-                <TabsList aria-label="Agent record sections">
+                <TabsList
+                  aria-label="Agent record sections"
+                  className="h-auto min-h-9 max-w-full flex-wrap"
+                >
                   <TabsTrigger value="overview">Overview</TabsTrigger>
                   <TabsTrigger value="runs">
                     Runs
@@ -546,12 +672,14 @@ export function AgentDetailPage() {
                       {runs.length}
                     </span>
                   </TabsTrigger>
-                  <TabsTrigger value="events">
-                    Events
-                    <span className="ml-1.5 rounded-full bg-black/[0.05] px-1.5 text-[10px] tabular-nums">
-                      {events.length}
-                    </span>
-                  </TabsTrigger>
+                  {canReadEvents ? (
+                    <TabsTrigger value="events">
+                      Lifecycle Evidence
+                      <span className="ml-1.5 rounded-full bg-black/[0.05] px-1.5 text-[10px] tabular-nums">
+                        {events.length}
+                      </span>
+                    </TabsTrigger>
+                  ) : null}
                   <TabsTrigger value="governance">Governance</TabsTrigger>
                 </TabsList>
 
@@ -571,11 +699,22 @@ export function AgentDetailPage() {
                       <DetailField label="Slug">{agent.slug}</DetailField>
                       <DetailField label="Type">{agentTypeLabel[agent.agent_type]}</DetailField>
                       <DetailField label="Revision">{agent.revision}</DetailField>
+                      <DetailField label="Created by">
+                        <UserId value={agent.created_by} />
+                      </DetailField>
+                      <DetailField label="Updated by">
+                        <UserId value={agent.updated_by} />
+                      </DetailField>
                       <DetailField label="Created">{formatDate(agent.created_at)}</DetailField>
                       <DetailField label="Updated">{formatDate(agent.updated_at)}</DetailField>
                       <DetailField label="Archived">
                         {agent.archived_at ? formatDate(agent.archived_at) : "Not archived"}
                       </DetailField>
+                      {agent.archived_by ? (
+                        <DetailField label="Archived by">
+                          <UserId value={agent.archived_by} />
+                        </DetailField>
+                      ) : null}
                     </dl>
 
                     <div className="mt-6">
@@ -634,8 +773,9 @@ export function AgentDetailPage() {
                         aria-hidden="true"
                       />
                       <p className="text-[11px] leading-5 text-ink-muted">
-                        This Agent is read-only in the current Console. Creation, lifecycle
-                        transitions, and execution are not implemented.
+                        Lifecycle actions are authorized by the current tenant role. Agent lifecycle
+                        records are available as evidence, but are not a complete compliance audit
+                        log.
                       </p>
                     </div>
                   </section>
@@ -727,7 +867,8 @@ export function AgentDetailPage() {
                   </section>
                 </TabsContent>
 
-                <TabsContent value="events">
+                {canReadEvents ? (
+                  <TabsContent value="events">
                   <section aria-labelledby="agent-events-heading">
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div>
@@ -735,10 +876,11 @@ export function AgentDetailPage() {
                           id="agent-events-heading"
                           className="text-[15px] font-semibold tracking-[-0.01em] text-ink"
                         >
-                          Event timeline
+                          Lifecycle Evidence
                         </h2>
                         <p className="mt-1 text-[12px] leading-5 text-ink-muted">
-                          Append-only audit events returned by the tenant API.
+                          Append-only lifecycle records returned by the tenant API. These records
+                          are lifecycle evidence, not a complete compliance audit log.
                         </p>
                       </div>
                       <StatusBadge label="audit:read" tone="neutral" showDot={false} />
@@ -791,8 +933,12 @@ export function AgentDetailPage() {
                                 {event.from_status ?? "—"} → {event.to_status ?? "—"}
                                 {event.reason ? ` · ${event.reason}` : ""}
                               </p>
-                              <p className="mt-1 break-all font-mono text-[10px] text-ink-subtle">
-                                actor {event.actor_user_id} · request {event.request_id}
+                              <p className="mt-1 break-all text-[10px] text-ink-subtle">
+                                <span className="font-semibold">Actor User ID</span>{" "}
+                                <code className="font-mono">{event.actor_user_id}</code>
+                                {" · "}
+                                <span className="font-semibold">Request</span>{" "}
+                                <code className="font-mono">{event.request_id}</code>
                               </p>
                             </div>
                           </li>
@@ -802,17 +948,18 @@ export function AgentDetailPage() {
 
                     {eventsQuery.data?.has_more ? (
                       <p className="mt-3 text-[11px] text-ink-subtle">
-                        More events are available from the API.
+                        More lifecycle records are available from the API.
                       </p>
                     ) : null}
                   </section>
-                </TabsContent>
+                  </TabsContent>
+                ) : null}
 
                 <TabsContent value="governance">
                   <EmptyState
                     icon={Shield}
-                    title="No governance bindings"
-                    description="Policy attachment, approval routing, runtime guardrails, and audit evidence are not implemented in this stage."
+                    title="No advanced governance bindings"
+                    description="Approval workflow, advanced policy binding, and compliance audit are deferred. Lifecycle evidence is available in the Lifecycle Evidence tab."
                     compact
                     action={
                       <Button asChild variant="secondary" size="sm">
@@ -836,11 +983,18 @@ export function AgentDetailPage() {
               <CardContent className="pt-4">
                 <ul className="space-y-3">
                   {[
-                    { label: "Inventory read", state: "Available", tone: "success" as const },
-                    { label: "Runtime execution", state: "Deferred", tone: "neutral" as const },
-                    { label: "Policy binding", state: "Deferred", tone: "neutral" as const },
-                    { label: "Approval routing", state: "Deferred", tone: "neutral" as const },
-                    { label: "Audit evidence", state: "Deferred", tone: "neutral" as const },
+                    { label: "Agent inventory", state: "Available", tone: "success" as const },
+                    { label: "Agent registration", state: "Available", tone: "success" as const },
+                    { label: "Agent lifecycle", state: "Available", tone: "success" as const },
+                    { label: "Runtime execution", state: "Available", tone: "success" as const },
+                    {
+                      label: "Lifecycle evidence",
+                      state: canReadEvents ? "Available" : "Restricted",
+                      tone: canReadEvents ? ("success" as const) : ("neutral" as const),
+                    },
+                    { label: "Approval workflow", state: "Deferred", tone: "neutral" as const },
+                    { label: "Advanced policy binding", state: "Deferred", tone: "neutral" as const },
+                    { label: "Compliance audit", state: "Deferred", tone: "neutral" as const },
                   ].map((capability) => (
                     <li
                       key={capability.label}
@@ -877,7 +1031,7 @@ export function AgentDetailPage() {
                 </div>
                 <div className="flex items-center gap-2 text-[11px] text-ink-subtle">
                   <LockKeyhole className="size-3.5" strokeWidth={1.8} aria-hidden="true" />
-                  Read-only in Console
+                  Lifecycle actions require tenant permission
                 </div>
               </CardContent>
             </Card>

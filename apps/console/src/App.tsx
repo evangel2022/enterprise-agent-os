@@ -32,6 +32,9 @@ const PoliciesPage = lazy(() =>
 const RunsTracesPage = lazy(() =>
   import("./pages/runs-traces-page").then((module) => ({ default: module.RunsTracesPage })),
 );
+const RunDetailPage = lazy(() =>
+  import("./pages/run-detail-page").then((module) => ({ default: module.RunDetailPage })),
+);
 const ApprovalsPage = lazy(() =>
   import("./pages/approvals-page").then((module) => ({ default: module.ApprovalsPage })),
 );
@@ -62,6 +65,7 @@ export function App() {
                     <Route path="tools" element={<ToolsMcpPage />} />
                     <Route path="policies" element={<PoliciesPage />} />
                     <Route path="runs" element={<RunsTracesPage />} />
+                    <Route path="runs/:runId" element={<RunDetailPage />} />
                     <Route path="approvals" element={<ApprovalsPage />} />
                     <Route path="audit" element={<AuditPage />} />
                     <Route path="settings" element={<SettingsPage />} />

@@ -17,6 +17,7 @@ import {
   PageHeader,
 } from "@eaos/ui";
 
+import { usePermissions } from "../auth/permissions";
 import { agentTypeLabel } from "../features/agents/presentation";
 import { useDocumentTitle } from "../hooks/use-document-title";
 import { presentError } from "../lib/errors";
@@ -59,6 +60,8 @@ const defaultConfig = JSON.stringify({ schema_version: 1, tags: [], declared_too
 export function NewAgentPage() {
   useDocumentTitle("New Agent");
   const navigate = useNavigate();
+  const permissions = usePermissions();
+  const canCreate = permissions.has("agent:create");
   const mutation = useCreateAgentMutation();
   const {
     register,
@@ -98,6 +101,38 @@ export function NewAgentPage() {
   };
 
   const error = mutation.isError ? presentError(mutation.error) : undefined;
+
+  if (!canCreate) {
+    return (
+      <div>
+        <Link
+          to="/agents"
+          className="inline-flex items-center gap-1.5 rounded-md text-[12px] font-medium text-ink-muted transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-accent/20"
+        >
+          <ArrowLeft className="size-3.5" aria-hidden="true" />
+          All agents
+        </Link>
+        <div className="mt-4">
+          <PageHeader
+            eyebrow="Agent registry"
+            title="Create Agent unavailable"
+            description="Your tenant role does not include agent:create permission."
+          />
+        </div>
+        <Card className="mt-6 max-w-xl">
+          <CardContent className="p-6">
+            <p className="text-[13px] leading-6 text-ink-muted">
+              You can continue to view the Agent registry, but Agent creation is restricted for your
+              role. Ask a tenant owner or administrator if you need create access.
+            </p>
+            <Button asChild variant="secondary" className="mt-4">
+              <Link to="/agents">Return to Agent Registry</Link>
+            </Button>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
 
   return (
     <div>

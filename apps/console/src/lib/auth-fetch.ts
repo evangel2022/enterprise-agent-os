@@ -28,7 +28,8 @@ export function createAuthFetch({
   return async (input, init) => {
     const path = requestPath(input);
     const isPublic = publicPaths.has(path);
-    const isTenantScoped = path.startsWith("/api/v1/agents");
+    const isTenantScoped =
+      path.startsWith("/api/v1/agents") || path.startsWith("/api/v1/runs");
     const isTenantExempt = tenantExemptPrefixes.some((prefix) => path.startsWith(prefix));
 
     if (!accessToken && !isPublic) {

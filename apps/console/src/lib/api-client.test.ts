@@ -244,6 +244,60 @@ describe("typed API client", () => {
     expect(fetchImpl.mock.calls[1]?.[0]).toBe(`/api/v1/agents/${run.agent_id}/runs?page_size=50`);
   });
 
+  it("sends an optional idempotency key and reads global Runs", async () => {
+    const fetchImpl = vi.fn<typeof fetch>();
+    const run = {
+      id: "55555555-5555-4555-8555-555555555555",
+      tenant_id: "11111111-1111-4111-8111-111111111111",
+      agent_id: "11111111-1111-4111-8111-111111111111",
+      agent_revision: 3,
+      actor_user_id: "33333333-3333-4333-8333-333333333333",
+      request_id: "request-123",
+      trace_id: "66666666-6666-4666-8666-666666666666",
+      status: "failed",
+      input: { message: "Hello EAOS" },
+      output: null,
+      error: { code: "execution_interrupted_outcome_unknown", message: "Outcome unknown." },
+      provider: "deepseek",
+      model: "deepseek-flash",
+      provider_request_id: "provider-request-1",
+      prompt_tokens: 10,
+      completion_tokens: 4,
+      total_tokens: 14,
+      latency_ms: 123,
+      created_at: "2026-11-08T12:00:00Z",
+      started_at: "2026-11-08T12:00:00.1Z",
+      completed_at: "2026-11-08T12:00:00.2Z",
+    };
+    fetchImpl
+      .mockResolvedValueOnce(jsonResponse({ data: run, meta }))
+      .mockResolvedValueOnce(jsonResponse({ data: run, meta }))
+      .mockResolvedValueOnce(
+        jsonResponse({ data: { items: [run], next_cursor: null, has_more: false }, meta }),
+      )
+      .mockResolvedValueOnce(jsonResponse({ data: run, meta }));
+    const client = createApiClient({ baseUrl: "/api/v1", fetchImpl });
+
+    await client.executeAgent(run.agent_id, { message: "Hello EAOS" }, { idempotencyKey: "key-1" });
+    await client.executeAgent(run.agent_id, { message: "Hello EAOS" });
+    await client.listRuns({
+      agentId: run.agent_id,
+      status: "failed",
+      cursor: "cursor-1",
+      pageSize: 10,
+    });
+    await client.getRun(run.id);
+
+    const firstHeaders = new Headers(fetchImpl.mock.calls[0]?.[1]?.headers);
+    const secondHeaders = new Headers(fetchImpl.mock.calls[1]?.[1]?.headers);
+    expect(firstHeaders.get("Idempotency-Key")).toBe("key-1");
+    expect(secondHeaders.get("Idempotency-Key")).toBeNull();
+    expect(fetchImpl.mock.calls[2]?.[0]).toBe(
+      `/api/v1/runs?agent_id=${run.agent_id}&status=failed&cursor=cursor-1&page_size=10`,
+    );
+    expect(fetchImpl.mock.calls[3]?.[0]).toBe(`/api/v1/runs/${run.id}`);
+  });
+
   it("loads the real Agent event timeline", async () => {
     const fetchImpl = vi.fn<typeof fetch>();
     const event = {
@@ -344,6 +398,55 @@ describe("typed API client", () => {
       code: "agent_revision_conflict",
       details: { current_revision: 2 },
     });
+  });
+
+  it("requests and parses the tenant Operations summary contract", async () => {
+    const fetchImpl = vi.fn<typeof fetch>();
+    fetchImpl.mockResolvedValue(
+      jsonResponse({
+        data: {
+          generated_at: "2026-11-09T12:00:00Z",
+          window: "30d",
+          window_start: "2026-10-10T12:00:00Z",
+          window_end: "2026-11-09T12:00:00Z",
+          agents: { draft: 4, active: 12, disabled: 2, archived: 1, total: 19 },
+          runs: {
+            total: 42,
+            queued: 2,
+            running: 1,
+            succeeded: 30,
+            failed: 9,
+            unknown_outcome: 3,
+            before_dispatch_interrupted: 2,
+            other_failed: 4,
+            terminal_total: 39,
+            success_rate: 30 / 39,
+            failure_rate: 9 / 39,
+            rate_denominator: "succeeded + failed",
+          },
+          trend: [
+            {
+              date: "2026-11-08",
+              total: 5,
+              succeeded: 3,
+              failed: 2,
+              unknown_outcome: 1,
+              before_dispatch_interrupted: 0,
+            },
+          ],
+        },
+        meta,
+      }),
+    );
+    const client = createApiClient({ baseUrl: "/api/v1", fetchImpl });
+
+    const data = await client.getOperationsSummary("30d");
+
+    expect(data.agents.total).toBe(19);
+    expect(data.runs.unknown_outcome).toBe(3);
+    expect(data.runs.terminal_total).toBe(39);
+    expect(data.trend[0]?.date).toBe("2026-11-08");
+    expect(fetchImpl.mock.calls[0]?.[0]).toBe("/api/v1/operations/summary?window=30d");
   });
 
   it("throws a structured ApiError for API failures", async () => {

@@ -39,19 +39,22 @@ describe("agent filters", () => {
       search: "  invoice  ",
       status: "draft",
       risk: "high",
+      agentType: "workflow",
     });
-    expect(params.toString()).toBe("q=invoice&status=draft&risk=high");
+    expect(params.toString()).toBe("q=invoice&status=draft&risk=high&type=workflow");
     expect(readAgentFilters(params)).toEqual({
       search: "invoice",
       status: "draft",
       risk: "high",
+      agentType: "workflow",
     });
 
-    const unsafe = new URLSearchParams("q=test&status=admin&risk=extreme");
+    const unsafe = new URLSearchParams("q=test&status=admin&risk=extreme&type=unknown");
     expect(readAgentFilters(unsafe)).toEqual({
       search: "test",
       status: "all",
       risk: "all",
+      agentType: "all",
     });
   });
 
@@ -69,6 +72,7 @@ describe("agent filters", () => {
       search: "x".repeat(81),
       status: "all",
       risk: "all",
+      agentType: "all",
     });
     expect(result.success).toBe(false);
   });

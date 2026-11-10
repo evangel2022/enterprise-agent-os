@@ -38,7 +38,7 @@ export const navigation: NavGroup[] = [
   {
     label: "Operations",
     items: [
-      { label: "Runs & Traces", to: "/runs", icon: Activity, availability: "planned" },
+      { label: "Runs & Traces", to: "/runs", icon: Activity, availability: "available" },
       { label: "Approvals", to: "/approvals", icon: ClipboardCheck, availability: "planned" },
       { label: "Audit", to: "/audit", icon: ScrollText, availability: "planned" },
     ],

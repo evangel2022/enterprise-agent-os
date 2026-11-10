@@ -11,10 +11,15 @@ import type {
   AgentCreateInput,
   AgentEventListData,
   AgentListData,
+  AgentType,
   AgentUpdateInput,
   ExecutionRun,
   ExecutionRunListData,
+  ExecutionStatus,
+  OperationsSummary,
+  OperationsSummaryWindow,
   ReadinessData,
+  RiskLevel,
 } from "@eaos/api-client";
 
 import { createApiClient } from "@eaos/api-client";
@@ -50,6 +55,31 @@ export const queryKeys = {
   agentEvents: (tenantId: string, agentId: string) =>
     ["agents", agentId, "events", tenantId] as const,
   agentRuns: (tenantId: string, agentId: string) => ["agents", agentId, "runs", tenantId] as const,
+  runs: ["runs"] as const,
+  runsForTenant: (
+    tenantId: string,
+    filters: {
+      agentId?: string | undefined;
+      status?: ExecutionStatus | undefined;
+      cursor?: string | null | undefined;
+    },
+  ) =>
+    [
+      ...queryKeys.runs,
+      tenantId,
+      filters.agentId ?? "all-agents",
+      filters.status ?? "all-statuses",
+      filters.cursor ?? "first",
+    ] as const,
+  run: ["run"] as const,
+  runForTenant: (tenantId: string, runId: string) =>
+    [...queryKeys.run, tenantId, runId] as const,
+  recentRuns: (tenantId: string) => ["runs", "recent", tenantId] as const,
+  operations: ["operations"] as const,
+  operationsSummary: (tenantId: string, window: OperationsSummaryWindow) =>
+    [...queryKeys.operations, "summary", tenantId, window] as const,
+  unknownOutcomeCheck: (tenantId: string, agentId: string) =>
+    ["agents", agentId, "unknown-outcome-check", tenantId] as const,
 };
 
 export function useReadinessQuery() {
@@ -70,14 +100,30 @@ export function useLivenessQuery() {
   });
 }
 
-export function useAgentsQuery() {
+export interface AgentListFilters {
+  status?: AgentStatus | undefined;
+  risk?: RiskLevel | undefined;
+  agentType?: AgentType | undefined;
+}
+
+export function useAgentsQuery(filters: AgentListFilters = {}) {
   const api = useApiClient();
   const tenantId = useTenantContext()?.tenant.tenant_id;
+  const filterKey = [
+    filters.status ?? "all",
+    filters.risk ?? "all",
+    filters.agentType ?? "all",
+  ] as const;
+  const hasFilters = filterKey.some((value) => value !== "all");
+  const baseKey = queryKeys.agentsForTenant(tenantId ?? "no-tenant");
   return useInfiniteQuery({
-    queryKey: queryKeys.agentsForTenant(tenantId ?? "no-tenant"),
+    queryKey: hasFilters ? ([...baseKey, ...filterKey] as const) : baseKey,
     queryFn: ({ pageParam, signal }) =>
       api.listAgents(
         {
+          status: filters.status,
+          risk: filters.risk,
+          agentType: filters.agentType,
           cursor: pageParam ?? undefined,
         },
         { signal },
@@ -208,14 +254,16 @@ export function useExecuteAgentMutation() {
     mutationFn: ({
       agent,
       input,
+      idempotencyKey,
     }: {
       agent: Agent;
       input: Record<string, unknown>;
+      idempotencyKey: string;
     }): Promise<ExecutionRun> => {
       if (!tenantId) {
         throw new Error("A tenant must be selected before executing an Agent.");
       }
-      return api.executeAgent(agent.id, input);
+      return api.executeAgent(agent.id, input, { idempotencyKey });
     },
     onSuccess: (run) => {
       if (!tenantId) {
@@ -224,11 +272,121 @@ export function useExecuteAgentMutation() {
       void queryClient.invalidateQueries({
         queryKey: queryKeys.agentRuns(tenantId, run.agent_id),
       });
+      void queryClient.invalidateQueries({ queryKey: [...queryKeys.runs, tenantId] });
+      void queryClient.setQueryData(queryKeys.runForTenant(tenantId, run.id), run);
     },
   });
 }
 
-export function useAgentEventsQuery(agentId: string | undefined) {
+export interface RunsQueryFilters {
+  agentId?: string | undefined;
+  status?: ExecutionStatus | undefined;
+  cursor?: string | null | undefined;
+}
+
+export function useRunsQuery(filters: RunsQueryFilters = {}) {
+  const api = useApiClient();
+  const tenantId = useTenantContext()?.tenant.tenant_id;
+  return useQuery<ExecutionRunListData>({
+    queryKey: queryKeys.runsForTenant(tenantId ?? "no-tenant", filters),
+    queryFn: ({ signal }) =>
+      api.listRuns(
+        {
+          agentId: filters.agentId,
+          status: filters.status,
+          cursor: filters.cursor ?? undefined,
+          pageSize: 25,
+        },
+        { signal },
+      ),
+    enabled: Boolean(tenantId),
+  });
+}
+
+export function useOperationsSummaryQuery(window: OperationsSummaryWindow) {
+  const api = useApiClient();
+  const tenantId = useTenantContext()?.tenant.tenant_id;
+  return useQuery<OperationsSummary>({
+    queryKey: queryKeys.operationsSummary(tenantId ?? "no-tenant", window),
+    queryFn: ({ signal }) => api.getOperationsSummary(window, { signal }),
+    enabled: Boolean(tenantId),
+  });
+}
+
+export function useRecentRunsQuery() {
+  const api = useApiClient();
+  const tenantId = useTenantContext()?.tenant.tenant_id;
+  return useQuery<ExecutionRunListData>({
+    queryKey: queryKeys.recentRuns(tenantId ?? "no-tenant"),
+    queryFn: ({ signal }) => api.listRuns({ pageSize: 6 }, { signal }),
+    enabled: Boolean(tenantId),
+  });
+}
+
+export function useRunQuery(runId: string | undefined) {
+  const api = useApiClient();
+  const tenantId = useTenantContext()?.tenant.tenant_id;
+  return useQuery<ExecutionRun>({
+    queryKey: queryKeys.runForTenant(tenantId ?? "no-tenant", runId ?? "unknown"),
+    queryFn: ({ signal }) => {
+      if (!runId) {
+        throw new Error("A Run identifier is required");
+      }
+      return api.getRun(runId, { signal });
+    },
+    enabled: Boolean(runId && tenantId),
+  });
+}
+
+export type UnknownOutcomeCheckStatus =
+  | "checking"
+  | "found"
+  | "not_found"
+  | "incomplete";
+
+export function hasUnknownOutcomeInPages(
+  pages: ReadonlyArray<ExecutionRunListData>,
+): boolean {
+  return pages.some((page) =>
+    page.items.some(
+      (run) => run.error?.code === "execution_interrupted_outcome_unknown",
+    ),
+  );
+}
+
+export function classifyUnknownOutcomeCheck({
+  pages,
+  isError,
+  isPending,
+  isFetching,
+  hasNextPage,
+}: {
+  pages: ReadonlyArray<ExecutionRunListData>;
+  isError: boolean;
+  isPending: boolean;
+  isFetching: boolean;
+  hasNextPage: boolean;
+}): UnknownOutcomeCheckStatus {
+  if (isError) {
+    return "incomplete";
+  }
+  if (hasUnknownOutcomeInPages(pages)) {
+    return "found";
+  }
+  if (isPending || isFetching || hasNextPage) {
+    return "checking";
+  }
+  if (pages.some((page) => page.has_more && !page.next_cursor)) {
+    return "incomplete";
+  }
+  return "not_found";
+}
+
+
+export function useAgentEventsQuery(
+  agentId: string | undefined,
+  { enabled = true }: { enabled?: boolean } = {},
+) {
   const api = useApiClient();
   const tenantId = useTenantContext()?.tenant.tenant_id;
   return useQuery<AgentEventListData>({
@@ -239,7 +397,7 @@ export function useAgentEventsQuery(agentId: string | undefined) {
       }
       return api.listAgentEvents(agentId, { pageSize: 50 }, { signal });
     },
-    enabled: Boolean(agentId && tenantId),
+    enabled: Boolean(agentId && tenantId && enabled),
   });
 }
 

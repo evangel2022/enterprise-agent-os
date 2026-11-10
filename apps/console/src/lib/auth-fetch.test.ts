@@ -72,6 +72,27 @@ describe("authenticated fetch", () => {
     }
   });
 
+  it("adds the tenant header to global Runs requests", async () => {
+    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(response());
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = fetchImpl;
+
+    try {
+      const authFetch = createAuthFetch({
+        accessToken: "token-value",
+        tenantId: "tenant-123",
+      });
+      await authFetch("/api/v1/runs");
+
+      const init = fetchImpl.mock.calls[0]?.[1];
+      const headers = new Headers(init?.headers);
+      expect(headers.get("Authorization")).toBe("Bearer token-value");
+      expect(headers.get("X-Tenant-ID")).toBe("tenant-123");
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
   it("does not attach a tenant header to tenant discovery", async () => {
     const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(response());
     const originalFetch = globalThis.fetch;

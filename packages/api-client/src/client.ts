@@ -8,6 +8,7 @@ import {
   executionRunEnvelopeSchema,
   executionRunListEnvelopeSchema,
   livenessEnvelopeSchema,
+  operationsSummaryEnvelopeSchema,
   readinessEnvelopeSchema,
   readinessErrorDetailsSchema,
   tenantDiscoveryEnvelopeSchema,
@@ -18,7 +19,10 @@ import {
   type AgentType,
   type ExecutionRun,
   type ExecutionRunListData,
+  type ExecutionStatus,
   type LivenessData,
+  type OperationsSummary,
+  type OperationsSummaryWindow,
   type ReadinessData,
   type TenantDiscoveryData,
   type RiskLevel,
@@ -53,6 +57,10 @@ export interface ApiClientOptions {
 
 export interface RequestOptions {
   signal?: AbortSignal;
+}
+
+export interface ExecutionRequestOptions extends RequestOptions {
+  idempotencyKey?: string | undefined;
 }
 
 export interface AgentQuery {
@@ -102,13 +110,19 @@ export interface ApiClient {
   executeAgent(
     agentId: string,
     input: Record<string, unknown>,
-    options?: RequestOptions,
+    options?: ExecutionRequestOptions,
   ): Promise<ExecutionRun>;
   listAgentRuns(
     agentId: string,
     query?: AgentRunQuery,
     options?: RequestOptions,
   ): Promise<ExecutionRunListData>;
+  listRuns(query?: RunQuery, options?: RequestOptions): Promise<ExecutionRunListData>;
+  getRun(runId: string, options?: RequestOptions): Promise<ExecutionRun>;
+  getOperationsSummary(
+    window: OperationsSummaryWindow,
+    options?: RequestOptions,
+  ): Promise<OperationsSummary>;
 }
 
 interface InternalRequestOptions extends RequestOptions {
@@ -141,6 +155,13 @@ export interface AgentEventQuery {
 }
 
 export interface AgentRunQuery {
+  cursor?: string | undefined;
+  pageSize?: number | undefined;
+}
+
+export interface RunQuery {
+  agentId?: string | undefined;
+  status?: ExecutionStatus | undefined;
   cursor?: string | undefined;
   pageSize?: number | undefined;
 }
@@ -388,11 +409,13 @@ export function createApiClient({ baseUrl, fetchImpl }: ApiClientOptions): ApiCl
     },
 
     async executeAgent(agentId, input, options) {
+      const { idempotencyKey, ...requestOptions } = options ?? {};
       const envelope = await request(
         `/agents/${encodeURIComponent(agentId)}/execute`,
         executionRunEnvelopeSchema,
         {
-          ...options,
+          ...requestOptions,
+          ...(idempotencyKey ? { headers: { "Idempotency-Key": idempotencyKey } } : {}),
           method: "POST",
           body: { input },
         },
@@ -412,6 +435,36 @@ export function createApiClient({ baseUrl, fetchImpl }: ApiClientOptions): ApiCl
           },
         },
       );
+      return envelope.data;
+    },
+
+    async listRuns(query, options) {
+      const envelope = await request("/runs", executionRunListEnvelopeSchema, {
+        ...options,
+        query: {
+          agent_id: query?.agentId,
+          status: query?.status,
+          cursor: query?.cursor,
+          page_size: query?.pageSize === undefined ? undefined : String(query.pageSize),
+        },
+      });
+      return envelope.data;
+    },
+
+    async getRun(runId, options) {
+      const envelope = await request(
+        `/runs/${encodeURIComponent(runId)}`,
+        executionRunEnvelopeSchema,
+        options,
+      );
+      return envelope.data;
+    },
+
+    async getOperationsSummary(window, options) {
+      const envelope = await request("/operations/summary", operationsSummaryEnvelopeSchema, {
+        ...options,
+        query: { window },
+      });
       return envelope.data;
     },
   };

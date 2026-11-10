@@ -183,6 +183,50 @@ export const executionRunListEnvelopeSchema = z.object({
   meta: responseMetaSchema,
 });
 
+export const operationsSummaryWindowSchema = z.enum(["7d", "30d"]);
+export const operationsAgentSummarySchema = z.object({
+  draft: z.number().int().nonnegative(),
+  active: z.number().int().nonnegative(),
+  disabled: z.number().int().nonnegative(),
+  archived: z.number().int().nonnegative(),
+  total: z.number().int().nonnegative(),
+});
+export const operationsRunSummarySchema = z.object({
+  total: z.number().int().nonnegative(),
+  queued: z.number().int().nonnegative(),
+  running: z.number().int().nonnegative(),
+  succeeded: z.number().int().nonnegative(),
+  failed: z.number().int().nonnegative(),
+  unknown_outcome: z.number().int().nonnegative(),
+  before_dispatch_interrupted: z.number().int().nonnegative(),
+  other_failed: z.number().int().nonnegative(),
+  terminal_total: z.number().int().nonnegative(),
+  success_rate: z.number().min(0).max(1).nullable(),
+  failure_rate: z.number().min(0).max(1).nullable(),
+  rate_denominator: z.string().min(1),
+});
+export const operationsTrendBucketSchema = z.object({
+  date: z.string().min(1),
+  total: z.number().int().nonnegative(),
+  succeeded: z.number().int().nonnegative(),
+  failed: z.number().int().nonnegative(),
+  unknown_outcome: z.number().int().nonnegative(),
+  before_dispatch_interrupted: z.number().int().nonnegative(),
+});
+export const operationsSummarySchema = z.object({
+  generated_at: z.string().min(1),
+  window: operationsSummaryWindowSchema,
+  window_start: z.string().min(1),
+  window_end: z.string().min(1),
+  agents: operationsAgentSummarySchema,
+  runs: operationsRunSummarySchema,
+  trend: z.array(operationsTrendBucketSchema),
+});
+export const operationsSummaryEnvelopeSchema = z.object({
+  data: operationsSummarySchema,
+  meta: responseMetaSchema,
+});
+
 export type Agent = z.infer<typeof agentSchema>;
 export type AgentStatus = z.infer<typeof agentStatusSchema>;
 export type AgentType = z.infer<typeof agentTypeSchema>;
@@ -195,6 +239,11 @@ export type ExecutionStatus = z.infer<typeof executionStatusSchema>;
 export type ExecutionRun = z.infer<typeof executionRunSchema>;
 export type ExecutionRunError = z.infer<typeof executionRunErrorSchema>;
 export type ExecutionRunListData = z.infer<typeof executionRunListDataSchema>;
+export type OperationsAgentSummary = z.infer<typeof operationsAgentSummarySchema>;
+export type OperationsRunSummary = z.infer<typeof operationsRunSummarySchema>;
+export type OperationsSummary = z.infer<typeof operationsSummarySchema>;
+export type OperationsSummaryWindow = z.infer<typeof operationsSummaryWindowSchema>;
+export type OperationsTrendBucket = z.infer<typeof operationsTrendBucketSchema>;
 export type DependencyCheck = z.infer<typeof dependencyCheckSchema>;
 export type ReadinessData = z.infer<typeof readinessDataSchema>;
 export type LivenessData = z.infer<typeof livenessDataSchema>;

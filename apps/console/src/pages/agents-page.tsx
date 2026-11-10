@@ -34,13 +34,15 @@ import {
 import { AgentStatusBadge, RiskBadge } from "../components/agents/agent-badges";
 import {
   agentFilterSchema,
+  agentTypeOptions,
   emptyAgentFilters,
-  filterAgents,
+  filterAgentsBySearch,
   readAgentFilters,
   writeAgentFilters,
   type AgentFilterValues,
 } from "../features/agents/agent-filters";
 import { agentTypeLabel } from "../features/agents/presentation";
+import { usePermissions } from "../auth/permissions";
 import { useDocumentTitle } from "../hooks/use-document-title";
 import { formatDate } from "../lib/format";
 import { presentError } from "../lib/errors";
@@ -52,8 +54,18 @@ const selectClassName =
 export function AgentsPage() {
   useDocumentTitle("Agents");
   const [searchParams, setSearchParams] = useSearchParams();
-  const query = useAgentsQuery();
+  const permissions = usePermissions();
+  const canCreate = permissions.has("agent:create");
   const currentFilters = useMemo(() => readAgentFilters(searchParams), [searchParams]);
+  const serverFilters = useMemo(
+    () => ({
+      status: currentFilters.status === "all" ? undefined : currentFilters.status,
+      risk: currentFilters.risk === "all" ? undefined : currentFilters.risk,
+      agentType: currentFilters.agentType === "all" ? undefined : currentFilters.agentType,
+    }),
+    [currentFilters.status, currentFilters.risk, currentFilters.agentType],
+  );
+  const query = useAgentsQuery(serverFilters);
   const {
     register,
     handleSubmit,
@@ -75,11 +87,12 @@ export function AgentsPage() {
   const hasMore = lastPage?.has_more ?? false;
   const nextCursor = lastPage?.next_cursor ?? null;
   const canLoadMore = Boolean(hasMore && nextCursor);
-  const visibleAgents = filterAgents(allAgents, currentFilters);
+  const visibleAgents = filterAgentsBySearch(allAgents, currentFilters.search);
   const activeFilterCount = [
     currentFilters.search.length > 0,
     currentFilters.status !== "all",
     currentFilters.risk !== "all",
+    currentFilters.agentType !== "all",
   ].filter(Boolean).length;
   const error = query.isError ? presentError(query.error) : undefined;
 
@@ -178,13 +191,13 @@ export function AgentsPage() {
       <PageHeader
         eyebrow="Workspace"
         title="Agents"
-        description="Explore the read-only Agent inventory for the selected tenant. Search and filter the records returned by the API; registration and execution remain out of scope."
+        description="Explore the tenant-scoped Agent registry. Create Agents, manage lifecycle state, and execute active Agents when your role permits."
         meta={
           <>
             <Badge variant="accent">
               {query.data ? `${allAgents.length} loaded${hasMore ? "+" : ""}` : "Loading records"}
             </Badge>
-            <span className="text-[11px] text-ink-subtle">Read-only · Live API</span>
+            <span className="text-[11px] text-ink-subtle">Lifecycle-enabled · Live API</span>
           </>
         }
         actions={
@@ -197,12 +210,14 @@ export function AgentsPage() {
               <RefreshCw className={cn(query.isFetching && "animate-spin")} aria-hidden="true" />
               Refresh
             </Button>
-            <Button asChild>
-              <Link to="/agents/new">
-                <Plus aria-hidden="true" />
-                New agent
-              </Link>
-            </Button>
+            {canCreate ? (
+              <Button asChild>
+                <Link to="/agents/new">
+                  <Plus aria-hidden="true" />
+                  New agent
+                </Link>
+              </Button>
+            ) : null}
           </>
         }
       />
@@ -232,7 +247,7 @@ export function AgentsPage() {
                 void handleSubmit(onApplyFilters)(event);
               }}
               aria-label="Filter agents"
-              className="grid items-end gap-3 md:grid-cols-[minmax(0,2fr)_minmax(150px,1fr)_minmax(150px,1fr)_auto]"
+              className="grid items-end gap-3 md:grid-cols-[minmax(0,2fr)_minmax(130px,1fr)_minmax(130px,1fr)_minmax(140px,1fr)_auto]"
             >
               <div className="space-y-1.5">
                 <Label htmlFor="agent-search">Search</Label>
@@ -292,6 +307,26 @@ export function AgentsPage() {
                 </div>
               </div>
 
+              <div className="space-y-1.5">
+                <Label htmlFor="agent-type">Agent type</Label>
+                <div className="relative">
+                  <select id="agent-type" className={selectClassName} {...register("agentType")}>
+                    <option value="all">All types</option>
+                    {agentTypeOptions
+                      .filter((type) => type !== "all")
+                      .map((type) => (
+                        <option key={type} value={type}>
+                          {agentTypeLabel[type]}
+                        </option>
+                      ))}
+                  </select>
+                  <ChevronDown
+                    className="pointer-events-none absolute right-2.5 top-1/2 size-3.5 -translate-y-1/2 text-ink-subtle"
+                    aria-hidden="true"
+                  />
+                </div>
+              </div>
+
               <div className="flex items-center gap-2">
                 <Button type="submit" className="h-9">
                   Apply
@@ -334,8 +369,8 @@ export function AgentsPage() {
               columns={columns}
               rows={visibleAgents}
               getRowKey={(agent) => agent.id}
-              ariaLabel="Read-only agent inventory"
-              caption="Agent records, type, state, risk, revision, and update time"
+              ariaLabel="Agent registry"
+              caption="Tenant-scoped Agent records, type, state, risk, revision, and update time"
               isLoading={query.isPending}
               emptyState={
                 allAgents.length === 0 ? (
@@ -388,8 +423,9 @@ export function AgentsPage() {
         </Card>
 
         <p className="px-1 text-[11px] leading-5 text-ink-subtle">
-          These records are read-only API data for the selected tenant. Creation, lifecycle changes,
-          execution, and policy management are not available.
+          Creation and lifecycle actions require the corresponding tenant permission. Execution is
+          limited to active Agents. Approval workflow, advanced policy binding, and compliance audit
+          remain deferred.
         </p>
       </div>
     </div>

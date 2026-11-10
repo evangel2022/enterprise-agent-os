@@ -1,14 +1,16 @@
 import { z } from "zod";
 
-import type { Agent, AgentStatus, RiskLevel } from "@eaos/api-client";
+import type { Agent, AgentStatus, AgentType, RiskLevel } from "@eaos/api-client";
 
 export const agentStatusOptions = ["all", "draft", "active", "disabled", "archived"] as const;
 export const riskLevelOptions = ["all", "low", "medium", "high"] as const;
+export const agentTypeOptions = ["all", "assistant", "workflow", "integration"] as const;
 
 export const agentFilterSchema = z.object({
   search: z.string().trim().max(80, "Search must be 80 characters or fewer."),
   status: z.enum(agentStatusOptions),
   risk: z.enum(riskLevelOptions),
+  agentType: z.enum(agentTypeOptions),
 });
 
 export type AgentFilterValues = z.infer<typeof agentFilterSchema>;
@@ -17,6 +19,7 @@ export const emptyAgentFilters: AgentFilterValues = {
   search: "",
   status: "all",
   risk: "all",
+  agentType: "all",
 };
 
 function includesOption<T extends string>(
@@ -29,10 +32,12 @@ function includesOption<T extends string>(
 export function readAgentFilters(searchParams: URLSearchParams): AgentFilterValues {
   const status = searchParams.get("status");
   const risk = searchParams.get("risk");
+  const agentType = searchParams.get("type");
   return {
     search: searchParams.get("q")?.slice(0, 80) ?? "",
     status: includesOption(agentStatusOptions, status) ? status : "all",
     risk: includesOption(riskLevelOptions, risk) ? risk : "all",
+    agentType: includesOption(agentTypeOptions, agentType) ? agentType : "all",
   };
 }
 
@@ -47,26 +52,45 @@ export function writeAgentFilters(filters: AgentFilterValues): URLSearchParams {
   if (filters.risk !== "all") {
     params.set("risk", filters.risk);
   }
+  if (filters.agentType !== "all") {
+    params.set("type", filters.agentType);
+  }
   return params;
 }
 
-export function filterAgents(agents: readonly Agent[], filters: AgentFilterValues): Agent[] {
-  const query = filters.search.trim().toLocaleLowerCase();
+export function filterAgentsBySearch(
+  agents: readonly Agent[],
+  search: string,
+): Agent[] {
+  const query = search.trim().toLocaleLowerCase();
+  if (!query) {
+    return [...agents];
+  }
   return agents.filter((agent) => {
-    if (filters.status !== "all" && agent.status !== filters.status) {
-      return false;
-    }
-    if (filters.risk !== "all" && agent.risk_level !== filters.risk) {
-      return false;
-    }
-    if (!query) {
-      return true;
-    }
     const searchable = [agent.name, agent.slug, agent.description, agent.agent_type]
       .join(" ")
       .toLocaleLowerCase();
     return searchable.includes(query);
   });
+}
+
+/** Pure filter helper retained for unit coverage of status/risk/type semantics. */
+export function filterAgents(agents: readonly Agent[], filters: AgentFilterValues): Agent[] {
+  return filterAgentsBySearch(
+    agents.filter((agent) => {
+      if (filters.status !== "all" && agent.status !== filters.status) {
+        return false;
+      }
+      if (filters.risk !== "all" && agent.risk_level !== filters.risk) {
+        return false;
+      }
+      if (filters.agentType !== "all" && agent.agent_type !== filters.agentType) {
+        return false;
+      }
+      return true;
+    }),
+    filters.search,
+  );
 }
 
 export const statusOrder: readonly AgentStatus[] = ["active", "draft", "disabled", "archived"];
@@ -82,3 +106,4 @@ export function statusCounts(agents: readonly Agent[]): Record<AgentStatus, numb
 }
 
 export const uniqueRisks: readonly RiskLevel[] = ["low", "medium", "high"];
+export const agentTypes: readonly AgentType[] = ["assistant", "workflow", "integration"];

@@ -5,7 +5,7 @@ from uuid import UUID
 from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.domain.models import ExecutionRun
+from app.domain.models import ExecutionRun, ExecutionStatus
 from app.domain.pagination import ExecutionRunCursor
 
 
@@ -28,7 +28,8 @@ class ExecutionRunRepository:
     async def list_page(
         self,
         *,
-        agent_id: UUID,
+        agent_id: UUID | None = None,
+        status: ExecutionStatus | None = None,
         limit: int,
         cursor: ExecutionRunCursor | None = None,
     ) -> tuple[list[ExecutionRun], ExecutionRunCursor | None, bool]:
@@ -36,8 +37,11 @@ class ExecutionRunRepository:
             raise ValueError("limit must be positive")
         statement = select(ExecutionRun).where(
             ExecutionRun.tenant_id == self._tenant_id,
-            ExecutionRun.agent_id == agent_id,
         )
+        if agent_id is not None:
+            statement = statement.where(ExecutionRun.agent_id == agent_id)
+        if status is not None:
+            statement = statement.where(ExecutionRun.status == status)
         if cursor is not None:
             statement = statement.where(
                 or_(

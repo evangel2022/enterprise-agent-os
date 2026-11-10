@@ -32,7 +32,7 @@ function ReadinessIndicator() {
     : isPending || !data
       ? { label: "Checking API", tone: "neutral" as const }
       : data.status === "ready"
-        ? { label: "All systems ready", tone: "success" as const }
+        ? { label: "Platform Healthy", tone: "success" as const }
         : { label: "Dependencies degraded", tone: "warning" as const };
 
   return (
@@ -41,7 +41,7 @@ function ReadinessIndicator() {
         <span
           tabIndex={0}
           className="inline-flex h-8 cursor-default items-center rounded-full focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-accent/20"
-          aria-label={`API status: ${status.label}`}
+          aria-label={`Infrastructure status: ${status.label}`}
         >
           <StatusBadge label={status.label} tone={status.tone} />
         </span>
@@ -57,6 +57,9 @@ function ReadinessIndicator() {
                 </span>
               </span>
             ))}
+            <span className="block border-t border-white/15 pt-1.5 text-[10px] leading-4 text-white/60">
+              Infrastructure and dependency readiness only. Run outcomes are shown on Overview.
+            </span>
           </span>
         ) : (
           <span>The Console has not received a readiness report yet.</span>
@@ -74,7 +77,11 @@ export function Topbar({ sidebarCollapsed, onToggleSidebar, onOpenNavigation }: 
   const { data: liveness } = useLivenessQuery();
   const currentSection =
     pageTitles[location.pathname] ??
-    (location.pathname.startsWith("/agents/") ? "Agent detail" : "Console");
+    (location.pathname.startsWith("/agents/")
+      ? "Agent detail"
+      : location.pathname.startsWith("/runs/")
+        ? "Run detail"
+        : "Console");
   const profile = auth.user?.profile;
   const displayName =
     (typeof profile?.name === "string" && profile.name) ||

@@ -68,7 +68,7 @@ export function AppShell() {
         <footer className="mx-auto flex w-full max-w-[1480px] items-center justify-between gap-4 border-t border-line/70 px-4 py-4 text-[11px] text-ink-subtle sm:px-6 lg:px-8">
           <span>Enterprise Agent OS · Phase 1-A foundation</span>
           <span className="hidden sm:inline">
-            OIDC authenticated session · Read-only control surface
+            OIDC authenticated session · Lifecycle-enabled control surface
           </span>
         </footer>
       </div>
